@@ -802,8 +802,9 @@ export default function LiveMap({
       )}
 
       {/* controls */}
+      {/* On a phone the row is wider than the screen, so it wraps onto two lines instead of cutting off "Ride the 1". */}
       <div className="absolute inset-x-0 bottom-0 flex justify-center p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:p-5">
-        <div className="flex items-center gap-1.5 rounded-full bg-sign p-1.5 shadow-xl">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[26px] bg-sign p-1.5 shadow-xl sm:rounded-full">
           <button
             type="button"
             onClick={() => (ride ? setRide(null) : void startRide())}
