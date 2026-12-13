@@ -24,9 +24,9 @@ const RULES = [
 
 /** What the map is for, in the order it happens. */
 const MAP_STEPS = [
-  { title: "Vote or post", body: "Rate a caption in the feed, or post your own moment." },
-  { title: "Your train moves", body: "Each point is one stop uptown on the 1 line." },
-  { title: "Reach Columbia", body: "First to 116 St wins the week. Everyone restarts Monday." },
+  { title: "Share a moment", body: "Post a moment from your week, or vote on a classmate's." },
+  { title: "It becomes a stop", body: "Each one is one more stop uptown on your ride." },
+  { title: "See your week", body: "Your line is your week. Everyone starts a new ride on Monday." },
 ];
 
 export default async function RacePage({ searchParams }: PageProps<"/race">) {
@@ -77,7 +77,7 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
           Race to Columbia
         </h1>
         <p className="mt-2 max-w-xl text-[16px] text-white/85">
-          Every vote moves you one stop up the 1 train. First to Columbia wins the week.
+          Everyone&apos;s week in New York, as a ride up the 1. Every moment you post or vote on is one more stop.
         </p>
         <details className="group mt-4 max-w-xl">
           <summary className="cursor-pointer list-none text-sm font-semibold text-metro hover:underline [&::-webkit-details-marker]:hidden">

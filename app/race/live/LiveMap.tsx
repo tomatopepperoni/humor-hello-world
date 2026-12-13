@@ -568,7 +568,7 @@ export default function LiveMap({
         <div className="absolute left-4 top-[76px] hidden w-64 rounded-2xl border-2 border-ink bg-white p-3.5 shadow-xl md:block">
           <p className="text-sm font-bold">This week&apos;s scoreboard</p>
           <p className="mt-1 text-[13px] leading-snug text-muted">
-            Each train is a classmate on the 1 line. A vote is one stop uptown, a post is two. First to Columbia wins the week.
+            Each train is a classmate&apos;s week in New York. A moment they post is two stops uptown, a vote is one.
           </p>
           {sorted.some((r) => r.points > 0) ? (
             <ol className="mt-2.5 space-y-0.5">

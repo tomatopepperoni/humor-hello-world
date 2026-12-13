@@ -94,7 +94,7 @@ export function RaceMini({ riders, meId }: { riders: Rider[]; meId: string | nul
           View details
         </Link>
       </div>
-      <p className="mt-0.5 text-sm text-muted">Every vote moves you one stop up the 1 train. First to Columbia wins the week.</p>
+      <p className="mt-0.5 text-sm text-muted">Everyone&apos;s week as a ride up the 1. Every moment you post or vote on is a stop.</p>
 
       {me ? (
         <div className="mt-3">

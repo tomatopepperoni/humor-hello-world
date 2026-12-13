@@ -60,7 +60,7 @@ export default function ArrivalsBoard({ riders, meId }: { riders: Rider[]; meId:
         <h2 id="arrivals" className="flex items-center gap-2 text-sm font-bold">
           <LineBullet letter="1" bg="#ee352e" size={22} />
           Race to Columbia
-          <span className="hidden font-normal text-white/60 sm:inline">Every vote is one stop uptown. First to 116 St wins the week.</span>
+          <span className="hidden font-normal text-white/60 sm:inline">Every stop is a moment from someone&apos;s week.</span>
         </h2>
         <Link href="/race" className="shrink-0 text-sm font-semibold text-metro hover:underline">
           Open the race →

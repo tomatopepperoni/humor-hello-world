@@ -141,7 +141,7 @@ export default async function Home() {
         <div className="rounded-xl border bg-card p-5 sm:p-6">
           {!loggedIn && (
             <p className="mb-2 text-sm font-semibold text-bullet-red">
-              New here? Captioned NYC is a caption game for Columbia students.
+              New here? Captioned NYC turns your week in New York into a subway ride.
             </p>
           )}
           <h1 className="text-[26px] font-bold leading-[1.1] tracking-tight text-balance sm:text-[34px]">
@@ -149,8 +149,8 @@ export default async function Home() {
           </h1>
           <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink/75">
             {loggedIn
-              ? "Post a photo, Gemini turns it into memes, and everyone votes on the funniest one."
-              : "Post a photo from your week in the city. AI writes funny captions for it in a subway voice, like a conductor announcement or a roast. Everyone votes, and each vote moves you one stop toward Columbia on the 1 train."}
+              ? "Post a moment from your week, the subway announces it, and every moment you post or vote on is one more stop on your ride."
+              : "Post a moment from your week in the city. AI announces it in a subway voice, like a conductor or a roast. Every moment you post or vote on is one more stop up the 1 train, so by Sunday your week is a line you can look back on."}
           </p>
           {!loggedIn && <ExampleCaption />}
           {/* On a phone a new visitor gets the explanation, then the feed: the tab bar already has these three. */}
