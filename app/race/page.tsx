@@ -9,6 +9,7 @@ import { announcementFor } from "@/lib/announce";
 import { getWeekPulse } from "@/lib/pulse";
 import { STATIONS, STOPS_TO_COLUMBIA, getMapRiders, getRace } from "@/lib/race";
 import type { MapRider } from "./SubwayMap";
+import PlatformBoard, { type BoardRow } from "./PlatformBoard";
 import RaceMapCard from "./RaceMapCard";
 import { voiceLines } from "./voice-lines";
 
@@ -40,6 +41,38 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
     getMapRiders(race, meId),
     getWeekPulse().catch(() => null),
   ]);
+
+  // The platform board: the top five trains, plus yours if you're further back.
+  const name = (r: (typeof active)[number]) => (r.user_id === meId ? "You" : displayName(r.first_name));
+  const toRow = (r: (typeof active)[number], i: number): BoardRow => ({
+    id: r.user_id,
+    rank: i + 1,
+    name: name(r),
+    station: r.station,
+    arrived: !!r.arrived_at || r.points_week >= STOPS_TO_COLUMBIA,
+    me: r.user_id === meId,
+  });
+  // The first two to arrive, then the trains still on the way (a board of six "ARRIVED" says nothing).
+  const ranked = active.map(toRow);
+  const boardRows = [...ranked.filter((r) => r.arrived).slice(0, 2), ...ranked.filter((r) => !r.arrived).slice(0, 4)];
+  const moreArrived = Math.max(0, ranked.filter((r) => r.arrived).length - 2);
+  const mine = ranked.find((r) => r.me);
+  if (mine && !boardRows.some((r) => r.me)) boardRows.push(mine);
+  if (me && myRank === 0) boardRows.push({ id: me.user_id, rank: active.length + 1, name: "You", station: 0, arrived: false, me: true });
+  const arrivedCount = active.filter((r) => r.arrived_at).length;
+  const leader = active[0];
+  const ticker = [
+    me
+      ? me.station >= STOPS_TO_COLUMBIA
+        ? "You made it to 116 St–Columbia this week"
+        : `Next stop for you: ${STATIONS[me.station + 1]}`
+      : "Sign in and vote to board the 1 train",
+    leader ? `${leader.user_id === meId ? "You lead" : `${displayName(leader.first_name)} leads`} at ${STATIONS[leader.station]}` : "Nobody has left South Ferry yet",
+    arrivedCount > 0 ? `${arrivedCount} ${arrivedCount === 1 ? "rider has" : "riders have"} reached Columbia this week` : "First to Columbia wins the week",
+    "1 vote = 1 stop · 1 post = 2 stops · 1 upvote you get = 1 stop",
+    "Stand clear of the closing doors, please",
+    "Everyone restarts at South Ferry on Monday",
+  ];
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
@@ -83,7 +116,7 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
             {myRank > 0 && <span className="text-sm font-semibold text-muted">{myRank === 1 ? "Leading the race" : `${ordinal(myRank)} this week`}</span>}
           </div>
           <div className="mt-3">
-            <ProgressLine station={me.station} />
+            <PlatformBoard rows={boardRows} me={{ station: me.station }} ticker={ticker} moreArrived={moreArrived} />
           </div>
           <p className="mt-3 text-[15px]">
             {left === 0
@@ -112,7 +145,13 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
       )}
 
       {!user && (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+        <div className="mt-5">
+          <PlatformBoard rows={boardRows} me={null} ticker={ticker} moreArrived={moreArrived} />
+        </div>
+      )}
+
+      {!user && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
           <p className="text-[15px]">Sign in to board the 1 train and see where you are.</p>
           <Link href="/login?next=/race" className="rounded-full bg-metro px-4 py-2 text-sm font-semibold text-ink hover:bg-metro-deep">
             Sign in
