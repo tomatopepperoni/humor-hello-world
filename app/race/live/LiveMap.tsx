@@ -27,6 +27,7 @@ const LABEL_CSS = `
 .lm-major { font-size: 14px; font-weight: 800; background: #fff; border: 2.5px solid #16181a; border-radius: 999px; padding: 3px 10px; box-shadow: 0 3px 0 rgba(22,24,26,.18); }
 .lm-minor { font-size: 12px; font-weight: 700; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .lm-major:hover, .lm-minor:hover { transform: translateY(-1px); }
+.lm-tree { background: #1f6b3a; color: #fff; border-color: #fff; outline: 2.5px solid #16181a; }
 .lm-bubble { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; transition: transform .15s; }
 .lm-bubble:hover, .lm-selected { transform: scale(1.12); }
 .lm-face { position: relative; width: 34px; height: 34px; border-radius: 999px; background: #e9e3ff; border: 3px solid #fff; outline: 2.5px solid #16181a; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,.18); }
@@ -194,6 +195,12 @@ const I = {
       <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
     </svg>
   ),
+  snow: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 2v20M4.2 6.5l15.6 11M4.2 17.5l15.6-11" />
+      <path d="m9.5 3.5 2.5 2 2.5-2M9.5 20.5l2.5-2 2.5 2M3 10l3.1-.6L5 6.5M21 14l-3.1.6L19 17.5M3 14l3.1.6L5 17.5M21 10l-3.1-.6L19 6.5" />
+    </svg>
+  ),
   soundOff: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 9v6h4l5 4V5L8 9H4Z" />
@@ -267,6 +274,8 @@ export default function LiveMap({
   const [sel, setSel] = useState<Selection>(null);
   const [following, setFollowing] = useState(false);
   const [sound, setSound] = useState(false);
+  /** null outside winter (no snow button); otherwise whether snow is falling */
+  const [snow, setSnow] = useState<boolean | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
@@ -297,6 +306,7 @@ export default function LiveMap({
       .then((s) => {
         if (!alive) return s.destroy();
         sceneRef.current = s;
+        setSnow(s.winter ? s.isSnowing : null);
         if (demo) (window as unknown as { __liveScene?: LiveScene }).__liveScene = s;
         setReady(true);
       })
@@ -531,7 +541,7 @@ export default function LiveMap({
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 pt-[max(12px,env(safe-area-inset-top))] sm:p-4">
         <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-sign py-1.5 pl-1.5 pr-4 text-white shadow-lg">
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-bullet-red text-[15px] font-bold">1</span>
-          <span className="whitespace-nowrap text-sm font-bold leading-none sm:text-[15px]">Race to Columbia</span>
+          <span className="whitespace-nowrap text-sm font-bold leading-none max-[359px]:sr-only sm:text-[15px]">Race to Columbia</span>
           <span className="flex items-center gap-1.5 rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ff5a52] opacity-75 motion-reduce:animate-none" />
@@ -847,6 +857,19 @@ export default function LiveMap({
           >
             <span className="text-[13px] font-bold tabular-nums">360°</span>
           </Btn>
+          {snow !== null && (
+            <Btn
+              label={snow ? "Stop the snow" : "Let it snow"}
+              active={snow}
+              onClick={() => {
+                const on = !snow;
+                setSnow(on);
+                sceneRef.current?.setSnow(on);
+              }}
+            >
+              {I.snow}
+            </Btn>
+          )}
           <span className="hidden sm:contents">
             <Btn
               label={tilted ? "Back to the 3D view" : "Look straight down"}

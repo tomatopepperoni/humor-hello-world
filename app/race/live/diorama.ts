@@ -14,7 +14,17 @@ export type Diorama = {
   group: THREE.Group;
   /** call every frame; night is 0–1 */
   update: (time: number, night: number, motion: boolean) => void;
+  /** where the Columbia Christmas tree stands (winter only), for its label */
+  treeAt: THREE.Vector3 | null;
+  /** run the tree lighting again: the bulbs come on bottom to top with a white flash */
+  lightTree: () => void;
 };
+
+/** Winter look: snow on the roofs and lawns, and a lit Christmas tree at Columbia. */
+export type DioramaOptions = { winter: boolean };
+
+const SNOW = 0xf4f7fb;
+const BULBS = [0xff3b3b, 0xffd23f, 0x3fa9ff, 0x46e07a, 0xfff1c9];
 
 type V = (p: Pt, y?: number) => THREE.Vector3;
 
@@ -55,7 +65,10 @@ function zoneHeight(y: number, g: Geo, r: () => number) {
   return lerp(14, 34);
 }
 
-export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama {
+export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: DioramaOptions = { winter: false }): Diorama {
+  const { winter } = opts;
+  let treeAt: THREE.Vector3 | null = null;
+  let lightTree = () => {};
   const group = new THREE.Group();
   const r = rng(21);
   const updaters: ((time: number, night: number, motion: boolean) => void)[] = [];
@@ -107,7 +120,8 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama
     buildings.setColorAt(i, col.setHex(b.c));
     m.compose(new THREE.Vector3(p.x, SLAB + b.h, p.z), q, new THREE.Vector3(b.w * 0.86, 3, b.d * 0.8));
     roofs.setMatrixAt(i, m);
-    roofs.setColorAt(i, col.setHex(b.c).offsetHSL(0, 0.05, 0.04));
+    // in winter every roof has a snow cap
+    roofs.setColorAt(i, winter ? col.setHex(SNOW).offsetHSL(0, 0, -((i * 7) % 5) * 0.012) : col.setHex(b.c).offsetHSL(0, 0.05, 0.04));
   });
   buildings.castShadow = buildings.receiveShadow = true;
   roofs.castShadow = roofs.receiveShadow = true;
@@ -211,6 +225,7 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama
     trunks.setMatrixAt(i, m);
     crowns.setMatrixAt(i, m);
     crowns.setColorAt(i, col.setHex(greens[i % greens.length]));
+    if (winter) crowns.setColorAt(i, col.lerp(new THREE.Color(SNOW), 0.5)); // frosted
   });
   trunks.castShadow = crowns.castShadow = true;
   crowns.receiveShadow = true;
@@ -332,7 +347,7 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama
   // Columbia: Low Library (columns + dome) on its lawn, and the finish arch over the track
   {
     const at = v(g.at(40.8079, -73.9622), SLAB);
-    const lawn = add(new THREE.Mesh(new RoundedBoxGeometry(190, 3, 150, 2, 1.5), std(0xa8dd92, { roughness: 0.95 })), at.clone());
+    const lawn = add(new THREE.Mesh(new RoundedBoxGeometry(190, 3, 150, 2, 1.5), std(winter ? SNOW : 0xa8dd92, { roughness: 0.95 })), at.clone());
     lawn.position.y += 1.5;
     const stone = std(0xf4ead6);
     add(box(120, 8, 90, stone, 3), at.clone());
@@ -348,6 +363,99 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama
     dome.position.y = 53;
     add(dome, at.clone());
     add(new THREE.Mesh(new THREE.SphereGeometry(3, 10, 8), std(0xfccc0a, { emissive: 0xfccc0a, emissiveIntensity: 0.5 })), at.clone().setY(at.y + 84));
+
+    // Christmas tree lighting on the lawn in front of the steps, with two small trees beside it
+    if (winter) {
+      const needles = std(0x1f6b3a, { roughness: 0.8, flatShading: true });
+      const bark = std(0x7a5233, { roughness: 0.9 });
+      type Bulb = { p: THREE.Vector3; h: number; c: number };
+      const bulbs: Bulb[] = [];
+      const plant = (base: THREE.Vector3, s: number, count: number) => {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(2.6 * s, 3.2 * s, 10 * s, 8), bark);
+        trunk.position.y = 5 * s;
+        add(trunk, base.clone());
+        // three tiers: [radius, height, centre y]
+        const tiers: [number, number, number][] = [[19, 26, 20], [14.5, 22, 34], [9.5, 18, 46]];
+        for (const [rad, h, y] of tiers) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(rad * s, h * s, 10), needles);
+          cone.position.y = y * s;
+          add(cone, base.clone());
+        }
+        // one string of lights spiralling up the tree
+        for (let i = 0; i < count; i++) {
+          const k = i / (count - 1);
+          const y = 9 + k * 45; // from the lowest branches to under the star
+          const tier = tiers.find(([, h, cy]) => y <= cy + h / 2 - 1) ?? tiers[2];
+          const [rad, h, cy] = tier;
+          const radius = rad * ((cy + h / 2 - y) / h) + 0.6;
+          const a = k * Math.PI * 2 * 6.5;
+          bulbs.push({
+            p: base.clone().add(new THREE.Vector3(Math.cos(a) * radius * s, y * s, Math.sin(a) * radius * s)),
+            h: k,
+            c: BULBS[i % BULBS.length],
+          });
+        }
+        // the star
+        const star = new THREE.Shape();
+        for (let i = 0; i < 10; i++) {
+          const rr = (i % 2 ? 2.6 : 6) * s;
+          const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+          if (i === 0) star.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          else star.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        const starGeo = new THREE.ExtrudeGeometry(star, { depth: 1.6 * s, bevelEnabled: false });
+        starGeo.center();
+        const starMesh = new THREE.Mesh(starGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd23f), toneMapped: false }));
+        starMesh.position.copy(base).setY(base.y + 60 * s);
+        group.add(starMesh);
+        return starMesh;
+      };
+      // east side of the lawn, away from the station and its label on Broadway
+      const front = at.clone().add(new THREE.Vector3(62, 3, 58));
+      const stars = [
+        plant(front, 1, 110),
+        plant(at.clone().add(new THREE.Vector3(18, 3, 66)), 0.5, 40),
+        plant(at.clone().add(new THREE.Vector3(84, 3, 20)), 0.5, 40),
+      ];
+      treeAt = front.clone().setY(front.y + 72);
+
+      // bulbs are unlit (not shaded) so they glow through the bloom pass at night
+      const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), bulbs.length);
+      bulbs.forEach((b, i) => {
+        m.compose(b.p, q, new THREE.Vector3(1, 1, 1));
+        bulbMesh.setMatrixAt(i, m);
+        bulbMesh.setColorAt(i, col.setHex(b.c));
+      });
+      group.add(bulbMesh);
+
+      let litAt = 1.5; // the first lighting starts just after the map opens
+      let flash = -10;
+      let now = 0;
+      lightTree = () => {
+        litAt = now;
+        flash = now;
+      };
+      const white = new THREE.Color(0xffffff);
+      updaters.push((time, night, motion) => {
+        now = time;
+        // bottom to top over 2.5 s; with reduced motion they are simply on
+        const sweep = motion ? (time - litAt) / 2.5 : 2;
+        const fl = motion ? Math.max(0, 1 - (time - flash) / 1.2) : 0;
+        const glow = 0.9 + night * 1.1;
+        bulbs.forEach((b, i) => {
+          const on = Math.min(1, Math.max(0, (sweep - b.h) * 6));
+          const tw = motion ? 0.7 + 0.3 * Math.sin(time * 3.1 + i * 1.7) : 1;
+          col.setHex(b.c).multiplyScalar(0.18 + on * tw * glow).lerp(white, fl * 0.8);
+          bulbMesh.setColorAt(i, col);
+        });
+        bulbMesh.instanceColor!.needsUpdate = true;
+        const starOn = Math.min(1, Math.max(0, (sweep - 1) * 4));
+        for (const st of stars) {
+          (st.material as THREE.MeshBasicMaterial).color.setHex(0xffd23f).multiplyScalar(0.35 + starOn * (1 + night * 1.4 + fl * 2));
+          if (motion) st.rotation.y = time * 0.8;
+        }
+      });
+    }
 
     const fin = v(g.stations[STOPS_TO_COLUMBIA], 22);
     const arch = new THREE.Mesh(new THREE.TorusGeometry(30, 3.4, 10, 32, Math.PI), std(0xfccc0a, { emissive: 0xfccc0a, emissiveIntensity: 0.35 }));
@@ -448,6 +556,8 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number): Diorama
     update: (time, night, motion) => {
       for (const u of updaters) u(time, night, motion);
     },
+    treeAt,
+    lightTree: () => lightTree(),
   };
 }
 

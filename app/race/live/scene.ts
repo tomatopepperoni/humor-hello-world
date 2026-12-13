@@ -71,8 +71,23 @@ const LANDMARKS: Record<number, string> = {
 };
 
 const SLAB = 10; // height of the Manhattan slab
+const SNOW_BOX = { w: 2400, h: 900 }; // falling snow, in units scaled by the camera distance
 const DECK_Y = 22; // top of the elevated track
 const RAIL = 7; // each rail sits this far either side of the centre line
+
+/**
+ * Winter (December to Twelfth Night, New York time): snow on the city, falling
+ * snow and the Columbia tree lighting. ?season=winter or ?season=off overrides it.
+ */
+function isWinter(): boolean {
+  const q = new URLSearchParams(window.location.search).get("season");
+  if (q === "winter") return true;
+  if (q === "off") return false;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" }).formatToParts(new Date());
+  const month = Number(parts.find((x) => x.type === "month")?.value);
+  const day = Number(parts.find((x) => x.type === "day")?.value);
+  return month === 12 || (month === 1 && day <= 6);
+}
 
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -149,6 +164,11 @@ export class LiveScene {
   /** high: desktop; medium: phones; low: no shadows or post-processing */
   quality: "high" | "medium" | "low";
   private forced: number | null = null;
+  /** snow on the city and the Columbia tree (December) */
+  readonly winter: boolean;
+  private snow: { pts: THREE.Points; drift: Float32Array; speed: Float32Array } | null = null;
+  private snowing = false;
+  private treeLabel: CSS2DObject | null = null;
 
   static async create(el: HTMLElement, riders: LiveRider[], ev: SceneEvents): Promise<LiveScene> {
     // Fail early (and let React show the fallback) when WebGL isn't there.
@@ -169,6 +189,7 @@ export class LiveScene {
     this.quality = q === "low" || q === "medium" || q === "high" ? q : coarse ? "medium" : "high";
     const forced = new URLSearchParams(window.location.search).get("time");
     this.forced = forced === "day" ? 13 : forced === "dusk" ? 17.6 : forced === "night" ? 23 : null;
+    this.winter = isWinter();
 
     const w = host.clientWidth || 1;
     const h = host.clientHeight || 1;
@@ -207,8 +228,13 @@ export class LiveScene {
 
     this.buildLights();
     this.buildGround();
-    this.dio = buildDiorama(this.g, (p, y) => this.v(p, y), (p) => distToLine(p, this.g.line.pts));
+    this.dio = buildDiorama(this.g, (p, y) => this.v(p, y), (p) => distToLine(p, this.g.line.pts), { winter: this.winter });
     this.scene.add(this.dio.group);
+    if (this.winter) {
+      this.buildTreeLabel();
+      this.buildSnow();
+      this.setSnow(!this.reduce); // falling snow is motion, so it starts off when motion is reduced
+    }
     this.buildTrack();
     this.setupPost(w, h);
     this.applyLight();
@@ -300,10 +326,10 @@ export class LiveScene {
       this.farMats.push(...(sl.material as THREE.MeshStandardMaterial[]));
       this.scene.add(sl);
     }
-    this.scene.add(this.slab(g.manhattan, SLAB, SLAB, COL.land, COL.landSide));
+    this.scene.add(this.slab(g.manhattan, SLAB, SLAB, this.winter ? 0xf3f5f7 : COL.land, COL.landSide));
 
-    // Central Park: a slightly raised green pad (trees come in the next phase)
-    const park = this.slab(g.park, 2, SLAB + 2, 0x9fd88a, 0x7cc66b);
+    // Central Park: a slightly raised green pad, white in winter
+    const park = this.slab(g.park, 2, SLAB + 2, this.winter ? 0xeef3f6 : 0x9fd88a, this.winter ? 0xd8e2e8 : 0x7cc66b);
     this.scene.add(park);
   }
 
@@ -861,8 +887,87 @@ export class LiveScene {
     return this.spark;
   }
 
-  /** Fireworks over Low Library when someone reaches Columbia. */
+  /* ------------------------------------------------------------------ winter */
+
+  private buildTreeLabel() {
+    const at = this.dio.treeAt;
+    if (!at) return;
+    const el = document.createElement("button");
+    el.type = "button";
+    el.textContent = "🎄 Tree lighting";
+    el.className = "lm-label lm-major lm-tree";
+    el.title = "Columbia's tree lighting. Tap to light it again.";
+    el.addEventListener("click", () => {
+      this.flyTo({ x: at.x + this.cx, y: at.z + this.cz }, 420);
+      this.dio.lightTree();
+    });
+    const obj = new CSS2DObject(el);
+    obj.position.copy(at);
+    obj.center.set(0.5, 1);
+    this.scene.add(obj);
+    this.treeLabel = obj;
+  }
+
+  /** A box of flakes that follows the camera and grows with the zoom, so it always fills the view. */
+  private buildSnow() {
+    const n = this.quality === "high" ? 4500 : this.quality === "medium" ? 2400 : 1200;
+    const pos = new Float32Array(n * 3);
+    const drift = new Float32Array(n);
+    const speed = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * SNOW_BOX.w;
+      pos[i * 3 + 1] = Math.random() * SNOW_BOX.h;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * SNOW_BOX.w;
+      drift[i] = Math.random() * Math.PI * 2;
+      speed[i] = 0.6 + Math.random() * 0.7;
+    }
+    const geo3 = new THREE.BufferGeometry();
+    geo3.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(
+      geo3,
+      new THREE.PointsMaterial({ size: 3, map: this.sparkTexture(), color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, fog: false })
+    );
+    pts.frustumCulled = false;
+    pts.visible = false;
+    this.scene.add(pts);
+    this.snow = { pts, drift, speed };
+  }
+
+  get isSnowing() {
+    return this.snowing;
+  }
+
+  setSnow(on: boolean) {
+    this.snowing = on && !!this.snow;
+    if (this.snow) this.snow.pts.visible = this.snowing;
+  }
+
+  private updateSnow(dt: number, dist: number) {
+    const sn = this.snow;
+    if (!sn || !this.snowing) return;
+    const k = clamp(dist / 1100, 0.25, 6);
+    sn.pts.position.copy(this.controls.getTarget(new THREE.Vector3()));
+    sn.pts.scale.setScalar(k);
+    (sn.pts.material as THREE.PointsMaterial).size = 6 * k;
+    const pos = sn.pts.geometry.attributes.position as THREE.BufferAttribute;
+    const a = pos.array as Float32Array;
+    const half = SNOW_BOX.w / 2;
+    for (let i = 0, j = 0; i < sn.speed.length; i++, j += 3) {
+      a[j + 1] -= 46 * sn.speed[i] * dt;
+      a[j] += Math.sin(this.time * 0.9 + sn.drift[i]) * 9 * dt;
+      a[j + 2] += Math.cos(this.time * 0.7 + sn.drift[i]) * 6 * dt;
+      if (a[j + 1] < 0) a[j + 1] += SNOW_BOX.h;
+      if (a[j] > half) a[j] -= SNOW_BOX.w;
+      else if (a[j] < -half) a[j] += SNOW_BOX.w;
+      if (a[j + 2] > half) a[j + 2] -= SNOW_BOX.w;
+      else if (a[j + 2] < -half) a[j + 2] += SNOW_BOX.w;
+    }
+    pos.needsUpdate = true;
+  }
+
+  /** Fireworks over Low Library when someone reaches Columbia (in winter the tree lights up again too). */
   fireworks() {
+    this.dio.lightTree();
     if (this.reduce) return;
     const base = this.v(this.g.at(40.8079, -73.9622), 0);
     const hues = [0xff5d8f, 0xfccc0a, 0x4cc9f0, 0x7bff9b, 0xffffff, 0xb983ff];
@@ -1119,6 +1224,7 @@ export class LiveScene {
     }
 
     for (const l of this.stationLabels) l.obj.visible = l.major || dist < 2600;
+    if (this.treeLabel) this.treeLabel.visible = dist < 3200;
 
     // keep the sun's shadow box around what the camera is looking at
     const tgt = this.controls.getTarget(new THREE.Vector3());
@@ -1139,6 +1245,7 @@ export class LiveScene {
     if (this.time - this.lightCheck > 5) this.applyLight();
     this.dio.update(this.time, this.night, motion);
     this.updateFx(dt);
+    this.updateSnow(dt, dist);
     this.watchFps(raw);
     if (this.tiltH && this.tiltV) {
       // miniature look: a little blur at the top and bottom, only when close
