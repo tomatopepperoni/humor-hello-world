@@ -70,6 +70,9 @@ const LANDMARKS: Record<number, string> = {
   [STOPS_TO_COLUMBIA]: "🎓 Columbia",
 };
 
+export type TimeMode = "now" | "day" | "sunset" | "night";
+const TIME_HOURS: Record<TimeMode, number | null> = { now: null, day: 13, sunset: 17.35, night: 23 };
+
 const SLAB = 10; // height of the Manhattan slab
 const SNOW_BOX = { w: 2400, h: 900 }; // falling snow, in units scaled by the camera distance
 const DECK_Y = 22; // top of the elevated track
@@ -164,11 +167,18 @@ export class LiveScene {
   /** high: desktop; medium: phones; low: no shadows or post-processing */
   quality: "high" | "medium" | "low";
   private forced: number | null = null;
+  /** what the time button shows: real New York time, or a fixed day, sunset or night */
+  timeMode: TimeMode = "now";
+  /** the hour on screen; it glides toward the chosen one so the sky changes smoothly */
+  private shownHour: number | null = null;
+  private skyCanvas = document.createElement("canvas");
+  private skyTex!: THREE.CanvasTexture;
   /** snow on the city and the Columbia tree (December) */
   readonly winter: boolean;
   private snow: { pts: THREE.Points; drift: Float32Array; speed: Float32Array } | null = null;
   private snowing = false;
   private treeLabel: CSS2DObject | null = null;
+  private spotLabels: CSS2DObject[] = [];
 
   static async create(el: HTMLElement, riders: LiveRider[], ev: SceneEvents): Promise<LiveScene> {
     // Fail early (and let React show the fallback) when WebGL isn't there.
@@ -188,7 +198,8 @@ export class LiveScene {
     const q = new URLSearchParams(window.location.search).get("quality");
     this.quality = q === "low" || q === "medium" || q === "high" ? q : coarse ? "medium" : "high";
     const forced = new URLSearchParams(window.location.search).get("time");
-    this.forced = forced === "day" ? 13 : forced === "dusk" ? 17.6 : forced === "night" ? 23 : null;
+    this.timeMode = forced === "day" ? "day" : forced === "dusk" || forced === "sunset" ? "sunset" : forced === "night" ? "night" : "now";
+    this.forced = TIME_HOURS[this.timeMode];
     this.winter = isWinter();
 
     const w = host.clientWidth || 1;
@@ -211,7 +222,12 @@ export class LiveScene {
     Object.assign(this.labels.domElement.style, { position: "absolute", inset: "0", pointerEvents: "none" });
     host.appendChild(this.labels.domElement);
 
-    this.scene.background = new THREE.Color(COL.sky);
+    // the sky is a vertical gradient (deep at the top, pale or glowing at the horizon)
+    this.skyCanvas.width = 4;
+    this.skyCanvas.height = 256;
+    this.skyTex = new THREE.CanvasTexture(this.skyCanvas);
+    this.skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = this.skyTex;
     this.scene.fog = new THREE.Fog(COL.sky, 14000, 26000);
 
     this.camera = new THREE.PerspectiveCamera(32, w / h, 10, 20000);
@@ -230,6 +246,7 @@ export class LiveScene {
     this.buildGround();
     this.dio = buildDiorama(this.g, (p, y) => this.v(p, y), (p) => distToLine(p, this.g.line.pts), { winter: this.winter });
     this.scene.add(this.dio.group);
+    this.buildSpots();
     if (this.winter) {
       this.buildTreeLabel();
       this.buildSnow();
@@ -481,13 +498,36 @@ export class LiveScene {
     this.composer = comp;
   }
 
-  /** New York hour as a decimal (or the ?time= override). */
-  private hourNY() {
-    if (this.forced !== null) return this.forced;
+  /** Real New York hour as a decimal. */
+  private realHourNY() {
     const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date());
     const hh = Number(parts.find((p) => p.type === "hour")?.value ?? 12);
     const mm = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
     return hh + mm / 60;
+  }
+
+  /** The hour the sky shows: the chosen one, reached by a short glide. */
+  private hourNY() {
+    const target = this.forced ?? this.realHourNY();
+    if (this.shownHour === null || this.reduce) this.shownHour = target;
+    return this.shownHour;
+  }
+
+  /** Time button: real time, day, sunset or night. */
+  setTimeMode(mode: TimeMode) {
+    this.timeMode = mode;
+    this.forced = TIME_HOURS[mode];
+    this.applyLight();
+  }
+
+  private glideHour(dt: number) {
+    if (this.shownHour === null) return;
+    const target = this.forced ?? this.realHourNY();
+    const d = target - this.shownHour;
+    if (Math.abs(d) < 0.01) return;
+    // about a second and a half from noon to midnight, passing through the sunset
+    this.shownHour += Math.sign(d) * Math.min(Math.abs(d), dt * 7);
+    this.applyLight();
   }
 
   /** Sun, sky, water and night lights follow the time in New York. */
@@ -501,13 +541,23 @@ export class LiveScene {
     this.night = night;
 
     const mix = (a: number, b: number, k: number) => new THREE.Color(a).lerp(new THREE.Color(b), k);
-    const sky = mix(0xcfeaf7, 0xf3c4c8, dusk).lerp(new THREE.Color(0x172042), night);
-    (this.scene.background as THREE.Color).copy(sky);
-    (this.scene.fog as THREE.Fog).color.copy(sky);
-    this.water.material.color.copy(mix(0x8fd3f0, 0xb4c3ee, dusk).lerp(new THREE.Color(0x2a3b6b), night));
+    // top, middle and horizon of the sky
+    const top = mix(0x8ccbef, 0x4a3f86, dusk).lerp(new THREE.Color(0x070d26), night);
+    const mid = mix(0xbfe3f6, 0xe2708c, dusk).lerp(new THREE.Color(0x141c44), night);
+    const hor = mix(0xe4f4fb, 0xffb26b, dusk).lerp(new THREE.Color(0x28346a), night);
+    const cx = this.skyCanvas.getContext("2d")!;
+    const grad = cx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, `#${top.getHexString()}`);
+    grad.addColorStop(0.55, `#${mid.getHexString()}`);
+    grad.addColorStop(1, `#${hor.getHexString()}`);
+    cx.fillStyle = grad;
+    cx.fillRect(0, 0, 4, 256);
+    this.skyTex.needsUpdate = true;
+    (this.scene.fog as THREE.Fog).color.copy(hor);
+    this.water.material.color.copy(mix(0x8fd3f0, 0xc2b0dc, dusk).lerp(new THREE.Color(0x2a3b6b), night));
 
     if (night < 1) {
-      this.sun.color.copy(mix(0xfff1dc, 0xffb48c, dusk));
+      this.sun.color.copy(mix(0xfff1dc, 0xffb27a, dusk));
       this.sun.intensity = (2.1 - dusk * 0.5) * (1 - night) + 0.45 * night;
       this.sunOffset.set(Math.cos(phi) * 1300, Math.max(260, Math.max(0, elev) * 1700), 800);
     } else {
@@ -516,13 +566,13 @@ export class LiveScene {
       this.sun.intensity = 0.5;
       this.sunOffset.set(-700, 1500, 500);
     }
-    this.hemi.color.copy(mix(0xe2f3ff, 0xeed6ff, dusk).lerp(new THREE.Color(0x4a5a9a), night));
+    this.hemi.color.copy(mix(0xe2f3ff, 0xf6d9e6, dusk).lerp(new THREE.Color(0x4a5a9a), night));
     this.hemi.groundColor.copy(mix(0xf4e4c6, 0xf3d6c8, dusk).lerp(new THREE.Color(0x1c2240), night));
     this.hemi.intensity = 1.3 - night * 0.75;
 
     this.signMat.emissiveIntensity = 0.15 + night * 1.6;
     this.railMat.emissiveIntensity = night * 0.9; // the line glows at night
-    this.farMats.forEach((m, i) => m.color.copy(new THREE.Color(i % 2 ? 0xc9d2b0 : COL.far).lerp(new THREE.Color(0x343c55), night)));
+    this.farMats.forEach((m, i) => m.color.copy(new THREE.Color(i % 2 ? 0xc9d2b0 : COL.far).lerp(new THREE.Color(0xe9c6cf), dusk * 0.6).lerp(new THREE.Color(0x343c55), night)));
     (this.mats.lamp as THREE.MeshStandardMaterial | undefined)?.setValues({ emissiveIntensity: 1.2 + night * 2.5 });
     (this.mats.glass as THREE.MeshStandardMaterial | undefined)?.setValues({ emissiveIntensity: night * 0.9 });
     if (this.bloom) {
@@ -908,6 +958,26 @@ export class LiveScene {
     this.treeLabel = obj;
   }
 
+  /** Tap-able labels for Santa, the Rockefeller tree and Liberty; each rides on its model. */
+  private buildSpots() {
+    for (const sp of this.dio.spots) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.textContent = sp.name;
+      el.title = sp.title;
+      el.className = "lm-label lm-major lm-spot";
+      el.addEventListener("click", () => {
+        const p = sp.obj.getWorldPosition(new THREE.Vector3());
+        this.flyTo({ x: p.x + this.cx, y: p.z + this.cz }, 520);
+      });
+      const obj = new CSS2DObject(el);
+      obj.position.set(0, sp.y, 0);
+      obj.center.set(0.5, 1);
+      sp.obj.add(obj);
+      this.spotLabels.push(obj);
+    }
+  }
+
   /** A box of flakes that follows the camera and grows with the zoom, so it always fills the view. */
   private buildSnow() {
     const n = this.quality === "high" ? 4500 : this.quality === "medium" ? 2400 : 1200;
@@ -1225,6 +1295,7 @@ export class LiveScene {
 
     for (const l of this.stationLabels) l.obj.visible = l.major || dist < 2600;
     if (this.treeLabel) this.treeLabel.visible = dist < 3200;
+    for (const l of this.spotLabels) l.visible = dist < 3200;
 
     // keep the sun's shadow box around what the camera is looking at
     const tgt = this.controls.getTarget(new THREE.Vector3());
@@ -1243,6 +1314,7 @@ export class LiveScene {
     if (this.spin !== 0) void this.controls.rotate(this.spin * Math.min(raw, 0.05), 0, false);
     this.controls.update(Math.min(raw, 0.25));
     if (this.time - this.lightCheck > 5) this.applyLight();
+    this.glideHour(Math.min(raw, 0.1));
     this.dio.update(this.time, this.night, motion);
     this.updateFx(dt);
     this.updateSnow(dt, dist);

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { STATIONS, STOPS_TO_COLUMBIA } from "@/lib/line1";
 
@@ -155,7 +156,9 @@ export default function PlatformBoard({
               <Bullet size={22} />
               <span className="pb-led min-w-0 text-[16px] font-bold uppercase sm:text-[20px]">
                 <span className="block truncate">
-                  {r.name}
+                  <Link href={`/week/${r.id}`} className="underline-offset-4 hover:underline">
+                    {r.name}
+                  </Link>
                   {r.me && <span className="pb-blink ml-2 text-white">◀</span>}
                 </span>
                 {/* phones: the station goes under the name */}

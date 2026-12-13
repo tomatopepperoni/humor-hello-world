@@ -32,6 +32,7 @@ export default async function Header() {
           <div className="flex items-center gap-1">
             <div className="hidden items-center gap-1 md:flex">
               <NavLink href="/">Feed</NavLink>
+              <NavLink href="/week">My week</NavLink>
               <NavLink href="/race">Race to Columbia</NavLink>
               <NavLink href="/top">Leaderboard</NavLink>
             </div>

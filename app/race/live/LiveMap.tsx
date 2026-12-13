@@ -7,7 +7,7 @@ import { announcementFor } from "@/lib/announce";
 import { VIBES, VIBE_KEYS } from "@/lib/vibes";
 import type { RideStop } from "../ride/route";
 import { STATIONS, STOPS_TO_COLUMBIA } from "@/lib/line1";
-import { LiveScene, type LiveRider } from "./scene";
+import { LiveScene, type LiveRider, type TimeMode } from "./scene";
 import type { VoiceLine } from "../voice-lines";
 import Fallback2D from "./Fallback2D";
 
@@ -89,6 +89,11 @@ function Btn({ onClick, children, label, active = false }: { onClick: () => void
     </button>
   );
 }
+
+/** The time button cycles: real New York time → day → sunset → night → back. */
+const TIME_NEXT: Record<TimeMode, TimeMode> = { now: "day", day: "sunset", sunset: "night", night: "now" };
+const TIME_LABEL: Record<TimeMode, string> = { now: "Sky follows New York time", day: "Daytime", sunset: "Sunset", night: "Night" };
+const TIME_SHORT: Record<TimeMode, string> = { now: "Now", day: "Day", sunset: "Sunset", night: "Night" };
 
 /** Radians per second for the 360° tour. */
 const ORBIT_SPEED = 0.3;
@@ -195,6 +200,28 @@ const I = {
       <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
     </svg>
   ),
+  now: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  ),
+  day: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  ),
+  sunset: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 18h20M5 22h14M7 18a5 5 0 0 1 10 0M12 4v5M4.2 10.2l1.4 1.4M18.4 11.6l1.4-1.4M9 6.5 12 4l3 2.5" />
+    </svg>
+  ),
+  night: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+    </svg>
+  ),
   snow: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 2v20M4.2 6.5l15.6 11M4.2 17.5l15.6-11" />
@@ -276,6 +303,7 @@ export default function LiveMap({
   const [sound, setSound] = useState(false);
   /** null outside winter (no snow button); otherwise whether snow is falling */
   const [snow, setSnow] = useState<boolean | null>(null);
+  const [timeMode, setTimeMode] = useState<TimeMode>("now");
   const [toast, setToast] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
@@ -307,6 +335,7 @@ export default function LiveMap({
         if (!alive) return s.destroy();
         sceneRef.current = s;
         setSnow(s.winter ? s.isSnowing : null);
+        setTimeMode(s.timeMode);
         if (demo) (window as unknown as { __liveScene?: LiveScene }).__liveScene = s;
         setReady(true);
       })
@@ -836,7 +865,7 @@ export default function LiveMap({
           <span className="hidden sm:contents">
             <Btn label="Replay the week" onClick={() => sceneRef.current?.replay()}>
               {I.replay}
-              <span className="hidden lg:inline">Replay</span>
+              <span className="hidden xl:inline">Replay</span>
             </Btn>
           </span>
           <span className="mx-0.5 h-6 w-px bg-white/20" aria-hidden="true" />
@@ -856,6 +885,18 @@ export default function LiveMap({
             }}
           >
             <span className="text-[13px] font-bold tabular-nums">360°</span>
+          </Btn>
+          <Btn
+            label={`${TIME_LABEL[timeMode]}. Tap for ${TIME_LABEL[TIME_NEXT[timeMode]].toLowerCase()}`}
+            active={timeMode !== "now"}
+            onClick={() => {
+              const next = TIME_NEXT[timeMode];
+              setTimeMode(next);
+              sceneRef.current?.setTimeMode(next);
+            }}
+          >
+            {I[timeMode]}
+            <span className="hidden xl:inline">{TIME_SHORT[timeMode]}</span>
           </Btn>
           {snow !== null && (
             <Btn

@@ -143,6 +143,17 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
         <Stat value={stats.votes} label="votes cast" />
       </div>
 
+      <Link
+        href={`/week/${user.id}`}
+        className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-sign px-4 py-3.5 text-white transition-opacity hover:opacity-90"
+      >
+        <span>
+          <span className="block text-[15px] font-bold">Your week on the 1</span>
+          <span className="block text-sm text-white/70">Every moment you posted this week, stop by stop. Share it.</span>
+        </span>
+        <span aria-hidden="true" className="text-xl">→</span>
+      </Link>
+
       {/* This week's race: one line + progress. The full map and rules live on /race. */}
       <section aria-labelledby="ride" className="mt-4 rounded-2xl border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

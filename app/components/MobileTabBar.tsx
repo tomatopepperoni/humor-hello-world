@@ -33,7 +33,7 @@ export default function MobileTabBar({ loggedIn }: { loggedIn: boolean }) {
     { href: "/race", label: "Race", icon: "race" },
     { href: loggedIn ? "/create" : "/login?next=/create", label: "Post", icon: "post" },
     { href: "/top", label: "Leaderboard", icon: "top" },
-    { href: loggedIn ? "/profile" : "/login?next=/profile", label: loggedIn ? "Profile" : "Sign in", icon: "you" },
+    { href: loggedIn ? "/week" : "/login?next=/week", label: loggedIn ? "My week" : "Sign in", icon: "you" },
   ];
 
   return (

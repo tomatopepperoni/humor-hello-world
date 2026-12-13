@@ -121,6 +121,9 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
             <Link href="/create" className="rounded-full border bg-white px-4 py-2 text-sm font-semibold hover:border-ink/40">
               Post a moment
             </Link>
+            <Link href={`/week/${me.user_id}`} className="rounded-full border bg-white px-4 py-2 text-sm font-semibold hover:border-ink/40">
+              See my week
+            </Link>
             <AnnounceButton
               text={announcementFor(me.station)}
               label="Hear your next stop"
@@ -194,7 +197,9 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
                   <Avatar name={displayName(r.first_name)} url={r.avatar_url} size={34} />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-semibold">{displayName(r.first_name)}</span>
+                      <Link href={`/week/${r.user_id}`} className="font-semibold underline-offset-2 hover:underline">
+                        {displayName(r.first_name)}
+                      </Link>
                       <BadgeRow rider={r} size={16} />
                     </p>
                     <p className="mt-0.5 text-sm text-muted">{riderStatus(r)}</p>
