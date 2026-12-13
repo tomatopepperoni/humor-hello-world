@@ -58,15 +58,16 @@ function Bullet({ size = 18 }: { size?: number }) {
 export default function PlatformBoard({
   rows,
   me,
-  ticker,
+  message,
   moreArrived = 0,
 }: {
   rows: BoardRow[];
-  /** arrived riders not listed (only the first two get a row) */
+  /** arrived riders not listed (only the leader gets a row) */
   moreArrived?: number;
   /** your station, or null when signed out */
   me: { station: number } | null;
-  ticker: string[];
+  /** one line along the bottom, like the board's service message */
+  message: string;
 }) {
   const clock = useNyClock();
   const myStation = me?.station ?? -1;
@@ -74,38 +75,37 @@ export default function PlatformBoard({
   return (
     <div className="pb-board relative overflow-hidden rounded-xl border border-white/10 bg-[#0a0a0a] font-mono text-[#ffb000] shadow-[inset_0_1px_0_rgba(255,255,255,.06),0_10px_30px_rgba(0,0,0,.25)]">
       <style>{`
-        .pb-led { text-shadow: 0 0 6px rgba(255,176,0,.55), 0 0 1px rgba(255,200,80,.9); letter-spacing: .06em; }
+        .pb-led { text-shadow: 0 0 7px rgba(255,176,0,.5), 0 0 1px rgba(255,200,80,.9); letter-spacing: .05em; }
         .pb-matrix::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-          background-image: radial-gradient(circle, transparent 0.9px, rgba(10,10,10,.5) 1.25px);
-          background-size: 3px 3px; }
+          background-image: radial-gradient(circle, transparent 1px, rgba(10,10,10,.45) 1.4px);
+          background-size: 3.5px 3.5px; }
         /* "backwards" so no transform is left on the rows after they flip in */
         .pb-row { animation: pb-in .45s ease-out backwards; }
         @keyframes pb-in { from { transform: translateY(60%); opacity: 0; } }
         .pb-blink { animation: pb-blink 1.1s steps(2, start) infinite; }
         @keyframes pb-blink { to { visibility: hidden; } }
-        .pb-ticker { display: inline-block; padding-left: 100%; animation: pb-scroll var(--pb-dur, 30s) linear infinite; white-space: nowrap; }
-        @keyframes pb-scroll { to { transform: translateX(-100%); } }
         .pb-dot-me { animation: pb-glow 1.2s ease-in-out infinite alternate; }
         @keyframes pb-glow { from { box-shadow: 0 0 2px #ffb000; } to { box-shadow: 0 0 10px 2px #ffb000; } }
         @media (prefers-reduced-motion: reduce) {
           .pb-blink, .pb-dot-me, .pb-row { animation: none; }
-          .pb-ticker { animation: none; padding-left: 0; white-space: normal; }
         }
       `}</style>
 
       {/* header: line, direction, clock */}
-      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Bullet size={20} />
-          <span className="pb-led truncate text-[12px] font-bold uppercase sm:text-[13px]"><span className="max-[399px]:hidden">Uptown · </span>116 St–Columbia</span>
+      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Bullet size={24} />
+          <span className="pb-led truncate text-[15px] font-bold uppercase sm:text-[18px]">
+            <span className="max-[399px]:hidden">Uptown · </span>116 St–Columbia
+          </span>
         </div>
-        <span className="pb-led shrink-0 text-[13px] font-bold tabular-nums sm:text-[15px]" aria-label="Time in New York">
+        <span className="pb-led shrink-0 text-[16px] font-bold tabular-nums sm:text-[19px]" aria-label="Time in New York">
           {clock ? (
             <>
               {clock.h}
               <span style={{ opacity: clock.tick ? 1 : 0.2 }}>:</span>
               {clock.m}
-              <span className="ml-1 text-[10px]">{clock.ap}</span>
+              <span className="ml-1 text-[11px] sm:text-[12px]">{clock.ap}</span>
             </>
           ) : (
             "--:--"
@@ -113,87 +113,79 @@ export default function PlatformBoard({
         </span>
       </div>
 
-      {/* station lights: one per stop, lit up to where you are */}
-      <div className="border-b border-white/10 px-3 py-2.5 sm:px-4">
-        <div className="flex items-center gap-[3px]" role="img" aria-label={me ? `You are at ${STATIONS[myStation]}, stop ${myStation} of ${STOPS_TO_COLUMBIA}` : "23 stops from South Ferry to Columbia"}>
-          {STATIONS.map((name, k) => {
-            const passed = k <= myStation;
-            const here = k === myStation;
-            const end = k === STOPS_TO_COLUMBIA;
-            return (
-              <span
-                key={name}
-                title={name}
-                className={`h-2 flex-1 rounded-[2px] ${here ? "pb-dot-me bg-[#ffd166]" : passed ? "bg-[#ffb000]" : end ? "bg-[#3ddc84]/70" : "bg-[#ffb000]/15"}`}
-              />
-            );
-          })}
+      {/* your trip as a strip of station lights (signed in only) */}
+      {me && (
+        <div className="border-b border-white/10 px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-[3px]" role="img" aria-label={`You are at ${STATIONS[myStation]}, stop ${myStation} of ${STOPS_TO_COLUMBIA}`}>
+            {STATIONS.map((name, k) => {
+              const passed = k <= myStation;
+              const here = k === myStation;
+              const end = k === STOPS_TO_COLUMBIA;
+              return (
+                <span
+                  key={name}
+                  title={name}
+                  className={`h-2.5 flex-1 rounded-[2px] ${here ? "pb-dot-me bg-[#ffd166]" : passed ? "bg-[#ffb000]" : end ? "bg-[#3ddc84]/70" : "bg-[#ffb000]/15"}`}
+                />
+              );
+            })}
+          </div>
+          <div className="pb-led mt-2 flex justify-between text-[11px] font-bold uppercase text-[#ffb000]/70 sm:text-[12px]">
+            <span>South Ferry</span>
+            <span>Columbia</span>
+          </div>
         </div>
-        <div className="pb-led mt-1.5 flex justify-between text-[10px] font-bold uppercase text-[#ffb000]/70">
-          <span>South Ferry</span>
-          <span>Columbia</span>
-        </div>
-      </div>
+      )}
 
       {/* the trains */}
       <ol className="pb-matrix relative divide-y divide-white/[.06]">
         {rows.map((r, i) => {
           const left = Math.max(0, STOPS_TO_COLUMBIA - r.station);
           const gap = moreArrived > 0 && r.arrived && !rows[i + 1]?.arrived;
-          return [(
+          const where = r.arrived ? "116 St–Columbia" : short(r.station);
+          return [
             <li
               key={r.id}
-              className={`pb-row grid grid-cols-[1.6rem_auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:grid-cols-[2rem_auto_minmax(0,9rem)_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-4 ${
+              className={`pb-row grid grid-cols-[1.8rem_auto_minmax(0,1fr)_auto] items-center gap-x-2.5 px-4 py-3 sm:grid-cols-[2.4rem_auto_minmax(0,11rem)_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-5 ${
                 r.me ? "bg-[#ffb000]/10" : ""
               }`}
               style={{ animationDelay: `${i * 90}ms` }}
             >
-              <span className="pb-led text-right text-[13px] font-bold tabular-nums sm:text-[15px]">{r.rank}</span>
-              <Bullet />
-              <span className="pb-led min-w-0 text-[13px] font-bold uppercase sm:text-[15px]">
+              <span className="pb-led text-right text-[16px] font-bold tabular-nums sm:text-[20px]">{r.rank}</span>
+              <Bullet size={22} />
+              <span className="pb-led min-w-0 text-[16px] font-bold uppercase sm:text-[20px]">
                 <span className="block truncate">
                   {r.name}
-                  {r.me && <span className="pb-blink ml-1.5 text-white">◀ You</span>}
+                  {r.me && <span className="pb-blink ml-2 text-white">◀</span>}
                 </span>
                 {/* phones: the station goes under the name */}
-                <span className="block truncate text-[11px] font-semibold text-[#ffb000]/75 sm:hidden">{r.arrived ? "116 St–Columbia" : short(r.station)}</span>
+                <span className="block truncate text-[13px] font-semibold text-[#ffb000]/75 sm:hidden">{where}</span>
               </span>
-              <span className="pb-led hidden truncate text-[15px] font-semibold uppercase text-[#ffb000]/80 sm:block">
-                {r.arrived ? "116 St–Columbia" : short(r.station)}
-              </span>
-              <span className="pb-led text-right text-[13px] font-bold uppercase tabular-nums sm:text-[15px]">
+              <span className="pb-led hidden truncate text-[18px] font-semibold uppercase text-[#ffb000]/80 sm:block">{where}</span>
+              <span className="pb-led text-right text-[16px] font-bold uppercase tabular-nums sm:text-[20px]">
                 {r.arrived || left === 0 ? (
-                  <span className="text-[#3ddc84] [text-shadow:0_0_6px_rgba(61,220,132,.6)]">Arrived</span>
+                  <span className="text-[#3ddc84] [text-shadow:0_0_7px_rgba(61,220,132,.55)]">Arrived</span>
                 ) : left <= 2 ? (
                   <span className="pb-blink">Due</span>
                 ) : (
                   <>
                     {left}
-                    <span className="ml-1 text-[11px] sm:text-[12px]">{left === 1 ? "stop" : "stops"}</span>
+                    <span className="ml-1 text-[12px] sm:text-[14px]">{left === 1 ? "stop" : "stops"}</span>
                   </>
                 )}
               </span>
-            </li>
-          ),
-          gap && (
-            <li key="more" className="pb-led px-3 py-1.5 text-center text-[11px] font-bold uppercase text-[#3ddc84]/80 sm:px-4 sm:text-[12px]">
-              + {moreArrived} more {moreArrived === 1 ? "train" : "trains"} at Columbia
-            </li>
-          )];
+            </li>,
+            gap && (
+              <li key="more" className="pb-led px-4 py-2 text-center text-[13px] font-bold uppercase text-[#3ddc84]/80 sm:px-5 sm:text-[14px]">
+                + {moreArrived} more at Columbia
+              </li>
+            ),
+          ];
         })}
       </ol>
 
-      {/* ticker */}
-      {ticker.length > 0 && (
-        <div className="overflow-hidden border-t border-white/10 bg-black px-3 py-2 sm:px-4">
-          <p
-            className="pb-ticker pb-led text-[12px] font-bold uppercase sm:text-[13px]"
-            style={{ ["--pb-dur" as string]: `${Math.max(18, ticker.join("").length * 0.28)}s` }}
-          >
-            {ticker.join("   ·   ")}
-          </p>
-        </div>
-      )}
+      {/* one service line, not a wall of text */}
+      <p className="pb-led border-t border-white/10 bg-black px-4 py-2.5 text-[14px] font-bold uppercase sm:px-5 sm:text-[16px]">{message}</p>
     </div>
   );
 }

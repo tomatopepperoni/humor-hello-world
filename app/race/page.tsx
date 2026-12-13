@@ -54,25 +54,16 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
   });
   // The first two to arrive, then the trains still on the way (a board of six "ARRIVED" says nothing).
   const ranked = active.map(toRow);
-  const boardRows = [...ranked.filter((r) => r.arrived).slice(0, 2), ...ranked.filter((r) => !r.arrived).slice(0, 4)];
-  const moreArrived = Math.max(0, ranked.filter((r) => r.arrived).length - 2);
+  const boardRows = [...ranked.filter((r) => r.arrived).slice(0, 1), ...ranked.filter((r) => !r.arrived).slice(0, 3)];
+  const moreArrived = Math.max(0, ranked.filter((r) => r.arrived).length - 1);
   const mine = ranked.find((r) => r.me);
   if (mine && !boardRows.some((r) => r.me)) boardRows.push(mine);
   if (me && myRank === 0) boardRows.push({ id: me.user_id, rank: active.length + 1, name: "You", station: 0, arrived: false, me: true });
-  const arrivedCount = active.filter((r) => r.arrived_at).length;
-  const leader = active[0];
-  const ticker = [
-    me
-      ? me.station >= STOPS_TO_COLUMBIA
-        ? "You made it to 116 St–Columbia this week"
-        : `Next stop for you: ${STATIONS[me.station + 1]}`
-      : "Sign in and vote to board the 1 train",
-    leader ? `${leader.user_id === meId ? "You lead" : `${displayName(leader.first_name)} leads`} at ${STATIONS[leader.station]}` : "Nobody has left South Ferry yet",
-    arrivedCount > 0 ? `${arrivedCount} ${arrivedCount === 1 ? "rider has" : "riders have"} reached Columbia this week` : "First to Columbia wins the week",
-    "1 vote = 1 stop · 1 post = 2 stops · 1 upvote you get = 1 stop",
-    "Stand clear of the closing doors, please",
-    "Everyone restarts at South Ferry on Monday",
-  ];
+  const message = me
+    ? me.station >= STOPS_TO_COLUMBIA
+      ? "You made it to Columbia this week"
+      : `Next stop for you: ${STATIONS[me.station + 1]}`
+    : "Sign in and vote to board";
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
@@ -116,7 +107,7 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
             {myRank > 0 && <span className="text-sm font-semibold text-muted">{myRank === 1 ? "Leading the race" : `${ordinal(myRank)} this week`}</span>}
           </div>
           <div className="mt-3">
-            <PlatformBoard rows={boardRows} me={{ station: me.station }} ticker={ticker} moreArrived={moreArrived} />
+            <PlatformBoard rows={boardRows} me={{ station: me.station }} message={message} moreArrived={moreArrived} />
           </div>
           <p className="mt-3 text-[15px]">
             {left === 0
@@ -146,7 +137,7 @@ export default async function RacePage({ searchParams }: PageProps<"/race">) {
 
       {!user && (
         <div className="mt-5">
-          <PlatformBoard rows={boardRows} me={null} ticker={ticker} moreArrived={moreArrived} />
+          <PlatformBoard rows={boardRows} me={null} message={message} moreArrived={moreArrived} />
         </div>
       )}
 

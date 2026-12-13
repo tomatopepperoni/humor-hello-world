@@ -110,7 +110,7 @@ function initials(name: string) {
   );
 }
 
-function Face({ r, id, size }: { r: MapRider; id: string; size: number }) {
+function Face({ r, id, size, me = false }: { r: MapRider; id: string; size: number; me?: boolean }) {
   const rad = size / 2;
   return (
     <g>
@@ -125,8 +125,8 @@ function Face({ r, id, size }: { r: MapRider; id: string; size: number }) {
         </>
       ) : (
         <>
-          <circle r={rad} fill="#eef0f3" />
-          <text y={3.4} textAnchor="middle" fontSize={9} fontWeight={700} fill={INK}>
+          <circle r={rad} fill={me ? RED : "#eef0f3"} />
+          <text y={size * 0.14} textAnchor="middle" fontSize={size * 0.4} fontWeight={700} fill={me ? "#fff" : INK}>
             {initials(r.name)}
           </text>
         </>
@@ -186,17 +186,6 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
   }, [g, target]);
 
   const sf = g.at(0);
-  const mePt = target >= 0 ? g.at(g.stationS[target]) : sf;
-  const meLabel = me
-    ? me.station === 0
-      ? "You · South Ferry"
-      : me.station >= STOPS_TO_COLUMBIA
-        ? "You · Arrived"
-        : `You · ${label(me.station)}`
-    : "";
-  const pillW = meLabel.length * 6.6 + 22;
-  const pillX = Math.max(pillW / 2 + 6, Math.min(L.w - pillW / 2 - 6, mePt.x));
-
   return (
     <svg viewBox={`0 0 ${L.w} ${L.h}`} className={className} role="img" aria-label="The 1 train from South Ferry to Columbia, with this week's riders">
       <defs>
@@ -230,8 +219,9 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
         const terminal = k === 0 || k === STOPS_TO_COLUMBIA;
         const named = wide || big || here;
         const side = p.onArc ? (p.x > L.w / 2 ? -1 : 1) : 0;
-        const lx = side ? p.x + side * 16 : Math.max(40, Math.min(L.w - 40, p.x));
-        const ly = side ? p.y + 4 : p.y + (big ? 24 : 21);
+        // your stop gets more room: your photo sits on the line there
+        const lx = side ? p.x + side * (here ? 30 : 16) : Math.max(56, Math.min(L.w - 56, p.x));
+        const ly = side ? p.y + 4 : p.y + (here ? 38 : big ? 24 : 21);
         const anchor = side === -1 ? "end" : side === 1 ? "start" : "middle";
         return (
           <g key={k}>
@@ -260,7 +250,7 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
                 strokeWidth={4}
                 paintOrder="stroke"
               >
-                {label(k)}
+                {here ? `You · ${label(k)}` : label(k)}
               </text>
             )}
           </g>
@@ -271,11 +261,11 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
       {stacks.map(({ k, list, p, inward }) => {
         const shown = list.slice(0, 3);
         const extra = list.length - shown.length;
-        const size = wide ? 22 : 20;
-        const step = size * 0.62;
+        const size = wide ? 30 : 26;
+        const step = size * 0.66;
         const width = (shown.length - 1) * step + (extra > 0 ? step + 6 : 0);
-        const ox = inward ? p.x + inward * (size + 6) - (inward < 0 ? width : 0) : p.x - width / 2;
-        const oy = inward ? p.y : p.y - size - 4;
+        const ox = inward ? p.x + inward * (size + (k === target ? 18 : 8)) - (inward < 0 ? width : 0) : p.x - width / 2;
+        const oy = inward ? p.y : p.y - size - 8;
         return (
           <g key={k} transform={`translate(${ox} ${oy})`}>
             <title>{list.map((r) => `${r.name}: ${r.points} ${r.points === 1 ? "stop" : "stops"}`).join("\n")}</title>
@@ -288,7 +278,7 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
               <g transform={`translate(${shown.length * step + 6} 0)`}>
                 <circle r={size / 2 + 2} fill="#fff" />
                 <circle r={size / 2} fill={INK} />
-                <text y={3.4} textAnchor="middle" fontSize={9} fontWeight={700} fill="#fff">
+                <text y={size * 0.14} textAnchor="middle" fontSize={size * 0.36} fontWeight={700} fill="#fff">
                   +{extra}
                 </text>
               </g>
@@ -297,21 +287,13 @@ function MapSvg({ L, riders, className }: { L: Layout; riders: MapRider[]; class
         );
       })}
 
-      {/* you */}
+      {/* you: your photo on the line, in a red ring */}
       {me && (
-        <>
-          <g ref={meRef} transform={`translate(${sf.x} ${sf.y})`}>
-            <circle r={14} fill={RED} fillOpacity={0.18} className="cm-pulse-ring" />
-            <circle r={8.5} fill="#fff" stroke={RED} strokeWidth={3} />
-            <circle r={3.6} fill={RED} />
-          </g>
-          <g transform={`translate(${pillX} ${mePt.y - 34})`} pointerEvents="none">
-            <rect x={-pillW / 2} y={-12} width={pillW} height={22} rx={11} fill={INK} />
-            <text y={3.5} textAnchor="middle" fontSize={11.5} fontWeight={700} fill="#fff">
-              {meLabel}
-            </text>
-          </g>
-        </>
+        <g ref={meRef} transform={`translate(${sf.x} ${sf.y})`}>
+          <circle r={wide ? 26 : 23} fill={RED} fillOpacity={0.2} className="cm-pulse-ring" />
+          <circle r={(wide ? 34 : 30) / 2 + 4} fill={RED} />
+          <Face r={me} id={`cm-${L.key}-me`} size={wide ? 34 : 30} me />
+        </g>
       )}
     </svg>
   );
