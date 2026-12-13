@@ -77,7 +77,10 @@ export default function PlatformBoard({
         .pb-led { text-shadow: 0 0 6px rgba(255,176,0,.55), 0 0 1px rgba(255,200,80,.9); letter-spacing: .06em; }
         .pb-matrix::after { content: ""; position: absolute; inset: 0; pointer-events: none;
           background-image: radial-gradient(circle, transparent 0.9px, rgba(10,10,10,.5) 1.25px);
-          background-size: 3px 3px; mix-blend-mode: multiply; }
+          background-size: 3px 3px; }
+        /* "backwards" so no transform is left on the rows after they flip in */
+        .pb-row { animation: pb-in .45s ease-out backwards; }
+        @keyframes pb-in { from { transform: translateY(60%); opacity: 0; } }
         .pb-blink { animation: pb-blink 1.1s steps(2, start) infinite; }
         @keyframes pb-blink { to { visibility: hidden; } }
         .pb-ticker { display: inline-block; padding-left: 100%; animation: pb-scroll var(--pb-dur, 30s) linear infinite; white-space: nowrap; }
@@ -85,7 +88,7 @@ export default function PlatformBoard({
         .pb-dot-me { animation: pb-glow 1.2s ease-in-out infinite alternate; }
         @keyframes pb-glow { from { box-shadow: 0 0 2px #ffb000; } to { box-shadow: 0 0 10px 2px #ffb000; } }
         @media (prefers-reduced-motion: reduce) {
-          .pb-blink, .pb-dot-me { animation: none; }
+          .pb-blink, .pb-dot-me, .pb-row { animation: none; }
           .pb-ticker { animation: none; padding-left: 0; white-space: normal; }
         }
       `}</style>
@@ -140,7 +143,7 @@ export default function PlatformBoard({
           return [(
             <li
               key={r.id}
-              className={`led-row grid grid-cols-[1.6rem_auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:grid-cols-[2rem_auto_minmax(0,9rem)_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-4 ${
+              className={`pb-row grid grid-cols-[1.6rem_auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:grid-cols-[2rem_auto_minmax(0,9rem)_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-4 ${
                 r.me ? "bg-[#ffb000]/10" : ""
               }`}
               style={{ animationDelay: `${i * 90}ms` }}
