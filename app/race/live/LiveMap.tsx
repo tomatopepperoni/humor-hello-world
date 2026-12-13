@@ -20,6 +20,7 @@ import Fallback2D from "./Fallback2D";
 type Selection = { kind: "rider"; id: string } | { kind: "station"; k: number } | null;
 
 const POLL_MS = 20_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Station labels and rider bubbles are HTML laid over the 3D scene (CSS2DRenderer). */
 const LABEL_CSS = `
@@ -545,7 +546,6 @@ export default function LiveMap({
     selStation !== null && atStation.length === 0
       ? [...riders].filter((r) => r.points > 0).sort((a, b) => Math.abs(a.station - selStation) - Math.abs(b.station - selStation))[0]
       : undefined;
-  const topVoice = Math.max(1, ...voices.map((v) => v.upvotes));
   const ago = Math.max(0, Math.round((now - updatedAt) / 1000));
 
   return (
@@ -592,13 +592,13 @@ export default function LiveMap({
         </div>
       </div>
 
-      {/* what the map is for + who is where (desktop; phones keep the map clear) */}
+      {/* one panel: who is where, and which voice is winning (desktop; phones keep the map clear) */}
       {ready && !failed && (
-        <div className="absolute left-4 top-[76px] hidden w-64 rounded-2xl border-2 border-ink bg-white p-3.5 shadow-xl md:block">
-          <p className="text-sm font-bold">This week&apos;s scoreboard</p>
-          <p className="mt-1 text-[13px] leading-snug text-muted">
-            Each train is a classmate&apos;s week in New York. A moment they post is two stops uptown, a vote is one.
-          </p>
+        <div className="absolute left-4 top-[76px] hidden w-[300px] rounded-2xl border-2 border-ink bg-white p-4 shadow-xl md:block xl:w-[320px]">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-[17px] font-bold">This week</p>
+            <p className="text-[13px] font-medium text-muted">post +2 · vote +1</p>
+          </div>
           {sorted.some((r) => r.points > 0) ? (
             <ol className="mt-2.5 space-y-0.5">
               {sorted
@@ -612,51 +612,40 @@ export default function LiveMap({
                         sceneRef.current?.flyToRider(r.id);
                         setSel({ kind: "rider", id: r.id });
                       }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-sm hover:bg-paper ${r.me ? "bg-metro/20" : ""}`}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left hover:bg-paper ${r.me ? "bg-metro/20" : ""}`}
                     >
-                      <span className="w-4 text-right font-bold tabular-nums">{i + 1}</span>
-                      <span className="min-w-0 flex-1 truncate font-medium">{r.me ? "You" : r.name}</span>
-                      <span className="shrink-0 text-xs text-muted">{STATIONS[Math.min(r.station, STOPS_TO_COLUMBIA)]}</span>
+                      <span className="w-4 text-right text-[15px] font-bold tabular-nums">{i + 1}</span>
+                      <Face r={r} size={32} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-semibold leading-tight">{r.me ? "You" : r.name}</span>
+                        <span className="block truncate text-[13px] leading-tight text-muted">
+                          {r.station >= STOPS_TO_COLUMBIA ? "🎓 Columbia" : STATIONS[r.station]}
+                        </span>
+                      </span>
                     </button>
                   </li>
                 ))}
             </ol>
           ) : (
-            <p className="mt-2.5 text-sm">Nobody has left South Ferry yet.</p>
+            <p className="mt-2.5 text-[15px]">Nobody has left South Ferry yet.</p>
           )}
-          <Link href="/#fresh" className="mt-2.5 block rounded-full bg-metro px-3 py-1.5 text-center text-sm font-semibold text-ink hover:bg-metro-deep">
-            Vote to move your train
-          </Link>
-        </div>
-      )}
-
-      {/* the five voices as lines: which kind of joke is winning this week */}
-      {ready && !failed && voices.length > 0 && (
-        <div className="absolute right-4 top-[76px] hidden w-64 rounded-2xl border-2 border-ink bg-white p-3.5 shadow-xl lg:block">
-          <p className="text-sm font-bold">Lines this week</p>
-          <p className="mt-1 text-[13px] leading-snug text-muted">Each subway voice is a line. Longer bar, more upvotes on its captions.</p>
-          <ul className="mt-2.5 space-y-2">
-            {voices.map((v) => (
-              <li key={v.key}>
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold" style={{ background: v.bg, color: v.fg }}>
-                    {v.letter}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{v.label}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted">{v.upvotes} ▲</span>
-                </div>
-                <div className="mt-1 h-1.5 rounded-full bg-paper">
-                  <div className="h-1.5 rounded-full" style={{ width: `${Math.max(v.upvotes > 0 ? 6 : 0, (v.upvotes / topVoice) * 100)}%`, background: v.bg }} />
-                </div>
-              </li>
-            ))}
-          </ul>
           {voices[0]?.best && voices[0].upvotes > 0 && (
-            <Link href={`/p/${voices[0].best.postId}`} className="mt-3 block rounded-xl bg-paper p-2.5 hover:bg-metro/20">
-              <span className="block text-xs font-semibold text-muted">Best on the {voices[0].label} line</span>
-              <span className="mt-0.5 line-clamp-3 block text-[13px] font-semibold leading-snug">{voices[0].best.text}</span>
+            <Link
+              href={`/p/${voices[0].best.postId}`}
+              className="mt-3 block rounded-xl bg-paper p-3 hover:bg-metro/20 [@media(max-height:780px)]:hidden"
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-muted">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold" style={{ background: voices[0].bg, color: voices[0].fg }}>
+                  {voices[0].letter}
+                </span>
+                Winning line: {voices[0].label} · {voices[0].upvotes} ▲
+              </span>
+              <span className="mt-1.5 line-clamp-2 block text-[15px] font-semibold leading-snug">{voices[0].best.text}</span>
             </Link>
           )}
+          <Link href="/#fresh" className="mt-3 flex h-11 items-center justify-center rounded-full bg-metro text-[15px] font-bold text-ink hover:bg-metro-deep">
+            Vote to move your train
+          </Link>
         </div>
       )}
 
@@ -674,7 +663,7 @@ export default function LiveMap({
 
       {/* detail card */}
       {!ride && (selRider || selStation !== null) && (
-        <div className="absolute inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] mx-auto max-w-sm rounded-2xl border-2 border-ink bg-white p-4 shadow-xl sm:inset-x-auto sm:bottom-6 sm:left-4">
+        <div className="absolute inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] mx-auto max-w-sm rounded-2xl border-2 border-ink bg-white p-4 shadow-xl sm:inset-x-auto sm:bottom-6 sm:left-4 sm:w-[340px] sm:max-w-none">
           <button type="button" onClick={() => setSel(null)} aria-label="Close" className="absolute right-2.5 top-2.5 rounded-full p-1 text-muted hover:bg-paper hover:text-ink">
             {I.close}
           </button>
@@ -682,11 +671,11 @@ export default function LiveMap({
             <div className="flex items-center gap-3 pr-6">
               <Face r={selRider} size={72} />
               <div className="min-w-0">
-                <p className="truncate text-[17px] font-bold">{selRider.me ? "You" : selRider.name}</p>
-                <p className="text-sm text-muted">
+                <p className="truncate text-xl font-bold">{selRider.me ? "You" : selRider.name}</p>
+                <p className="text-[15px] text-muted">
                   {ordinal(sorted.findIndex((r) => r.id === selRider.id) + 1)} · {Math.min(selRider.points, STOPS_TO_COLUMBIA)}/{STOPS_TO_COLUMBIA} stops
                 </p>
-                <p className="mt-0.5 text-sm font-medium">
+                <p className="mt-0.5 text-[15px] font-medium">
                   {selRider.station >= STOPS_TO_COLUMBIA ? "🎓 Arrived at Columbia" : `At ${STATIONS[selRider.station]}`}
                 </p>
               </div>
@@ -695,23 +684,29 @@ export default function LiveMap({
           {selRider ? (
             selRider.meme ? (
               <Link href={`/p/${selRider.meme.postId}#c-${selRider.meme.captionId}`} className="mt-3 block rounded-xl bg-paper p-3 hover:bg-metro/20">
-                <span className="block text-xs font-semibold text-muted">{selRider.me ? "Your" : "Their"} best caption this week</span>
-                <span className="mt-0.5 line-clamp-3 block text-sm font-semibold leading-snug">{selRider.meme.text}</span>
-                <span className="mt-1 block text-xs font-semibold text-bullet-blue">Open the post and vote →</span>
+                <span className="block text-[13px] font-semibold text-muted">{selRider.me ? "Your" : "Their"} best caption this week</span>
+                <span className="mt-1 line-clamp-3 block text-[15px] font-semibold leading-snug">{selRider.meme.text}</span>
+                <span className="mt-1.5 block text-[13px] font-semibold text-bullet-blue">Open the post and vote →</span>
               </Link>
             ) : (
-              <p className="mt-3 text-sm text-muted">{selRider.me ? "You haven't" : "Hasn't"} posted this week. This train is moving on votes alone.</p>
+              <p className="mt-3 text-[15px] text-muted">{selRider.me ? "You haven't" : "Hasn't"} posted this week. This train is moving on votes alone.</p>
             )
-          ) : (
+          ) : null}
+          {selRider && UUID.test(selRider.id) ? (
+            <Link href={`/week/${selRider.id}`} className="mt-3 flex h-10 items-center justify-center rounded-full bg-sign text-[15px] font-bold text-white hover:bg-ink">
+              {selRider.me ? "See my week" : `See ${selRider.name.split(" ")[0]}'s week`} →
+            </Link>
+          ) : null}
+          {selRider ? null : (
             <div className="pr-6">
-              <p className="text-[17px] font-bold">{STATIONS[selStation!]}</p>
-              <p className="text-sm text-muted">
+              <p className="text-xl font-bold">{STATIONS[selStation!]}</p>
+              <p className="text-[15px] text-muted">
                 Stop {selStation} of {STOPS_TO_COLUMBIA}
                 {selStation! < STOPS_TO_COLUMBIA ? ` · ${STOPS_TO_COLUMBIA - selStation!} to Columbia` : ""}
               </p>
               {atStation.length === 0 ? (
                 <>
-                  <p className="mt-2 text-sm">Nobody is here right now.</p>
+                  <p className="mt-2 text-[15px]">Nobody is here right now.</p>
                   {nearest && (
                     <button
                       type="button"
@@ -719,7 +714,7 @@ export default function LiveMap({
                         sceneRef.current?.flyToRider(nearest.id);
                         setSel({ kind: "rider", id: nearest.id });
                       }}
-                      className="mt-2 text-sm font-semibold text-bullet-blue hover:underline"
+                      className="mt-2 text-[15px] font-semibold text-bullet-blue hover:underline"
                     >
                       Nearest train: {nearest.me ? "you" : nearest.name.split(" ")[0]}, at {STATIONS[Math.min(nearest.station, STOPS_TO_COLUMBIA)]} →
                     </button>
@@ -729,20 +724,20 @@ export default function LiveMap({
                 <ul className="mt-3 space-y-2">
                   {atStation.slice(0, 5).map((r) => (
                     <li key={r.id} className="rounded-xl bg-paper p-2.5">
-                      <button type="button" onClick={() => { sceneRef.current?.select(r.id); sceneRef.current?.flyToRider(r.id); }} className="flex items-center gap-1.5 text-sm font-semibold hover:underline">
-                        <Face r={r} size={24} />
+                      <button type="button" onClick={() => { sceneRef.current?.select(r.id); sceneRef.current?.flyToRider(r.id); }} className="flex items-center gap-2 text-[15px] font-semibold hover:underline">
+                        <Face r={r} size={28} />
                         {r.me ? "You" : r.name.split(" ")[0]}
                       </button>
                       {r.meme && (
-                        <Link href={`/p/${r.meme.postId}#c-${r.meme.captionId}`} className="mt-1.5 block text-sm leading-snug hover:underline">
+                        <Link href={`/p/${r.meme.postId}#c-${r.meme.captionId}`} className="mt-1.5 block text-[15px] leading-snug hover:underline">
                           <span className="line-clamp-2">{r.meme.text}</span>
-                          <span className="text-xs font-semibold text-bullet-blue">Open and vote →</span>
+                          <span className="text-[13px] font-semibold text-bullet-blue">Open and vote →</span>
                         </Link>
                       )}
                     </li>
                   ))}
                   {atStation.length > 5 && (
-                    <li className="px-1 text-sm text-muted">
+                    <li className="px-1 text-[15px] text-muted">
                       +{atStation.length - 5} more {selStation === 0 ? "waiting to board" : "here"}
                     </li>
                   )}

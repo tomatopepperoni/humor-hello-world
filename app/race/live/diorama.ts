@@ -90,7 +90,13 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
   const CHRYSLER = g.at(40.7516, -73.9755);
   const FLATIRON = g.at(40.7411, -73.9897);
   const BRIDGE: [Pt, Pt] = [g.at(40.7077, -73.9986), g.at(40.7044, -73.9951)];
+  // the East Side: the Met (in the park, on Fifth), the Guggenheim, the UN on the river
+  const MET = g.at(40.7794, -73.9632);
+  const GUGG = g.at(40.783, -73.959);
+  const UN = g.at(40.7497, -73.9702);
   const clear: { p: Pt; r: number }[] = [
+    { p: GUGG, r: 40 },
+    { p: UN, r: 70 },
     { p: { x: ROCK.x, y: ROCK.y + 62 }, r: 100 },
     { p: CHRYSLER, r: 42 },
     { p: FLATIRON, r: 38 },
@@ -207,6 +213,7 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
   for (let i = 0; i < 900 && trees.length < 420; i++) {
     const p = { x: Math.min(...pxs) + tr() * (Math.max(...pxs) - Math.min(...pxs)), y: Math.min(...pys) + tr() * (Math.max(...pys) - Math.min(...pys)) };
     if (!inside(p, g.park) || Math.hypot((p.x - res.x) / 78, (p.y - res.y) / 52) < 1) continue;
+    if (Math.hypot((p.x - MET.x) / 70, (p.y - MET.y) / 165) < 1) continue; // the Met's plot
     trees.push(p);
   }
   // a few street trees along the Hudson and in Battery Park
@@ -276,7 +283,8 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
     return mm;
   };
   const spots: Spot[] = [];
-  const red = std(0xd62828, { roughness: 0.55 });
+  const red = std(0xd62828, { roughness: 0.55, emissive: 0xd62828, emissiveIntensity: 0 });
+  updaters.push((_, night) => (red.emissiveIntensity = night * 0.45));
   const fur = std(0xffffff, { roughness: 0.95 });
   /** a Santa hat: red cone, white brim and pompom (size = brim radius) */
   const santaHat = (size: number) => {
@@ -546,7 +554,8 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
     add(cap, at.clone());
   }
 
-  // Brooklyn Bridge: two stone towers, cables and lights over the East River
+  // Brooklyn Bridge: two granite towers with twin Gothic arches, four main cables, the
+  // diagonal stays that make its web, anchorages at each end, and lights at night
   {
     const a = v(BRIDGE[0], 0);
     const b = v(BRIDGE[1], 0);
@@ -555,47 +564,112 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
     const bridge = new THREE.Group();
     bridge.position.lerpVectors(a, b, 0.5);
     bridge.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
-    const stone = std(0xcdb898, { roughness: 0.85 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(span + ext * 2, 4, 26), std(0x7d8590));
-    deck.position.y = 28;
-    bridge.add(deck);
-    const H = 84;
+    const stoneMat = std(0xcdb898, { roughness: 0.85, emissive: 0xffc98a, emissiveIntensity: 0 });
+    const H = 100;
+    const TW = 40; // tower width across the bridge
+    const DECK = 30;
+    // two roadways pass through the two arches
+    for (const z of [-9, 9]) {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(span + ext * 2, 4, 13), std(0x7d8590));
+      deck.position.set(0, DECK, z);
+      bridge.add(deck);
+    }
+    // the promenade between them, raised, stopping at the towers
+    for (const x0 of [-span / 2 - ext, -span / 2 + 8, span / 2 + 8]) {
+      const len = x0 === -span / 2 + 8 ? span - 16 : ext - 8;
+      const walk = new THREE.Mesh(new THREE.BoxGeometry(len, 1.6, 5), std(0xb08d62, { roughness: 0.9 }));
+      walk.position.set(x0 + len / 2, DECK + 5, 0);
+      bridge.add(walk);
+    }
+    // each tower: a solid base, three piers, and a top block with two pointed (Gothic) arches
+    const top = H - 24;
+    const spandrels = [-8.75, 8.75].map((cz) => {
+      const hw = 5.3;
+      const spandrel = new THREE.Shape();
+      spandrel.moveTo(cz - hw, top - 13);
+      spandrel.quadraticCurveTo(cz - hw, top - 3, cz, top + 0.5);
+      spandrel.quadraticCurveTo(cz + hw, top - 3, cz + hw, top - 13);
+      spandrel.lineTo(cz + hw, top + 1);
+      spandrel.lineTo(cz - hw, top + 1);
+      spandrel.closePath();
+      return spandrel;
+    });
+    const archGeo = new THREE.ExtrudeGeometry(spandrels, { depth: 14, bevelEnabled: false });
+    archGeo.translate(0, 0, -7);
     for (const x of [-span / 2, span / 2]) {
-      for (const z of [-11, 11]) {
-        const leg = new THREE.Mesh(new RoundedBoxGeometry(12, H, 8, 2, 1.5), stone);
-        leg.position.set(x, H / 2 - 2, z);
-        bridge.add(leg);
+      const parts: [number, number, number, number][] = [
+        // [z, width, y0, y1]
+        [0, TW, 0, DECK - 4],
+        [-17, 6.5, 0, H],
+        [0, 7, 0, H],
+        [17, 6.5, 0, H],
+        [0, TW, top, H],
+      ];
+      for (const [z, wdt, y0, y1] of parts) {
+        const pc = new THREE.Mesh(new RoundedBoxGeometry(14, y1 - y0, wdt, 2, 1), stoneMat);
+        pc.position.set(x, (y0 + y1) / 2, z);
+        bridge.add(pc);
       }
-      for (const [y, h] of [[H - 16, 16], [44, 8]]) {
-        const beam = new THREE.Mesh(new RoundedBoxGeometry(12, h, 34, 2, 1.5), stone);
-        beam.position.set(x, y + h / 2 - 2, 0);
-        bridge.add(beam);
+      const arch = new THREE.Mesh(archGeo, stoneMat);
+      arch.rotation.y = Math.PI / 2;
+      arch.position.set(x, 0, 0);
+      bridge.add(arch);
+      const capStone = new THREE.Mesh(new RoundedBoxGeometry(16, 4, TW - 2, 2, 1), std(0xbba67f, { roughness: 0.85 }));
+      capStone.position.set(x, H + 1.5, 0);
+      bridge.add(capStone);
+      // a wreath on each face in December
+      if (winter) {
+        for (const sx of [-1, 1]) {
+          const wr = new THREE.Mesh(new THREE.TorusGeometry(3.6, 1.2, 6, 16), std(0x1f6b3a, { roughness: 0.8 }));
+          wr.position.set(x + sx * 8.2, H - 10, 0);
+          wr.rotation.y = Math.PI / 2;
+          bridge.add(wr);
+        }
       }
+    }
+    // stone anchorages where the cables come down
+    for (const x of [-span / 2 - ext, span / 2 + ext]) {
+      const anc = new THREE.Mesh(new RoundedBoxGeometry(34, 44, TW + 6, 2, 2), stoneMat);
+      anc.position.set(x, 22, 0);
+      bridge.add(anc);
     }
     // main cables: up from the anchorages to the tower tops, sagging to the deck in the middle
     const cableY = (x: number) => {
       const ax = Math.abs(x);
-      if (ax <= span / 2) return 34 + (H - 38) * (ax / (span / 2)) ** 2;
+      if (ax <= span / 2) return DECK + 7 + (H - 6 - DECK - 7) * (ax / (span / 2)) ** 2;
       const t = (ax - span / 2) / ext;
-      return H - 4 - (H - 36) * (t * 0.55 + t * t * 0.45);
+      return H - 6 - (H - 6 - 44) * (t * 0.55 + t * t * 0.45);
     };
     const cableMat = std(0xe8ecf0, { roughness: 0.4 });
     const lightPts: THREE.Vector3[] = [];
     const hang: number[] = [];
-    for (const z of [-13, 13]) {
+    for (const z of [-17, -2, 2, 17]) {
       const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 60; i++) {
-        const x = -span / 2 - ext + ((span + ext * 2) * i) / 60;
+      const outer = Math.abs(z) > 10;
+      for (let i = 0; i <= 64; i++) {
+        const x = -span / 2 - ext + ((span + ext * 2) * i) / 64;
         pts.push(new THREE.Vector3(x, cableY(x), z));
-        if (i % 2 === 0) lightPts.push(new THREE.Vector3(x, cableY(x) + 1.2, z));
-        if (i % 2 === 1) hang.push(x, cableY(x), z, x, 30, z);
+        if (outer && i % 2 === 0) lightPts.push(new THREE.Vector3(x, cableY(x) + 1.3, z));
+        if (i % 2 === 1) hang.push(x, cableY(x), z, x, DECK + 2, z);
       }
-      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.9, 6), cableMat));
+      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 128, outer ? 1 : 0.7, 6), cableMat));
+    }
+    // diagonal stays fanning out from each tower top, the bridge's famous web
+    for (const tx of [-span / 2, span / 2]) {
+      for (const z of [-17, 17]) {
+        for (let k = 1; k <= 9; k++) {
+          for (const dir of [-1, 1]) {
+            const x = tx + dir * k * ((span / 2) / 11);
+            if (Math.abs(x) > span / 2 + ext - 6) continue;
+            hang.push(tx, H - 8, z, x, DECK + 2, z);
+          }
+        }
+      }
     }
     const hangGeo = new THREE.BufferGeometry();
     hangGeo.setAttribute("position", new THREE.Float32BufferAttribute(hang, 3));
-    bridge.add(new THREE.LineSegments(hangGeo, new THREE.LineBasicMaterial({ color: 0xc9d1d9 })));
-    const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(1.1, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff2c4, toneMapped: false }), lightPts.length);
+    bridge.add(new THREE.LineSegments(hangGeo, new THREE.LineBasicMaterial({ color: 0xd5dbe1 })));
+    const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(1.2, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff2c4, toneMapped: false }), lightPts.length);
     lightPts.forEach((p, i) => {
       m.compose(p, q, new THREE.Vector3(1, 1, 1));
       lights.setMatrixAt(i, m);
@@ -605,9 +679,14 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
       if ((o as THREE.Mesh).isMesh && o !== lights) o.castShadow = o.receiveShadow = true;
     });
     group.add(bridge);
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, H + 20, 0);
+    bridge.add(anchor);
+    spots.push({ name: "🌉 Brooklyn Bridge", title: "The Brooklyn Bridge", obj: anchor, y: 0 });
     updaters.push((_, night) => {
       lights.visible = night > 0.15;
       (lights.material as THREE.MeshBasicMaterial).color.setHex(0xfff2c4).multiplyScalar(0.6 + night * 1.6);
+      stoneMat.emissiveIntensity = night * 0.35; // floodlit towers
     });
   }
 
@@ -698,6 +777,161 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
     });
   }
 
+
+  /* ---------------- the East Side: the Met, the Guggenheim, the UN, Fifth Avenue's snowflake ---------------- */
+  // The Met: a long Beaux-Arts front on Fifth Avenue (facing east, +x), paired columns,
+  // three arches, the big banners and a fountain either side of the steps
+  {
+    const at = v(MET, SLAB);
+    const stone = std(0xf1e8d8, { roughness: 0.8, emissive: 0xffd9a0, emissiveIntensity: 0 });
+    const trimStone = std(0xe2d5bf, { roughness: 0.8, emissive: 0xffd9a0, emissiveIntensity: 0 });
+    updaters.push((_, night) => {
+      stone.emissiveIntensity = night * 0.32; // floodlit at night
+      trimStone.emissiveIntensity = night * 0.4;
+    });
+    add(box(70, 24, 300, stone), at.clone().add(new THREE.Vector3(-14, 0, 0))); // the wings along the avenue
+    add(box(84, 40, 120, stone), at.clone()); // the centre block
+    add(box(88, 5, 124, trimStone, 40), at.clone()); // cornice
+    add(box(56, 9, 92, trimStone, 45), at.clone()); // attic
+    const sky = add(box(46, 4, 220, std(0xbfe2f5, { roughness: 0.2, metalness: 0.2 }), 24), at.clone().add(new THREE.Vector3(-30, 0, 0)));
+    sky.receiveShadow = false;
+    // three arched windows over the doors
+    for (const z of [-26, 0, 26]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(8, 1.6, 6, 16, Math.PI), trimStone);
+      arch.position.set(42.5, 26, z);
+      arch.rotation.y = Math.PI / 2;
+      add(arch, at.clone());
+      add(box(1.5, 16, 16, std(0x6f7f95, { emissive: 0xffc46b, emissiveIntensity: 0 }), 10), at.clone().add(new THREE.Vector3(42.4, 0, z)));
+    }
+    // four pairs of columns
+    const colGeo = new THREE.CylinderGeometry(2.1, 2.4, 34, 12);
+    for (const z of [-40, -13, 13, 40]) {
+      for (const dz of [-3, 3]) {
+        const c = new THREE.Mesh(colGeo, std(0xffffff, { roughness: 0.7 }));
+        c.position.set(47, 22, z + dz);
+        add(c, at.clone());
+      }
+    }
+    // the banners between the column pairs
+    const bannerCols = [0xc8102e, 0x1d4e89, 0xe5a823];
+    [-26.5, 0, 26.5].forEach((z, i) => {
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(0.8, 20, 8), std(bannerCols[i], { roughness: 0.7 }));
+      banner.position.set(47.5, 20, z);
+      add(banner, at.clone());
+    });
+    // wide steps
+    for (let k = 0; k < 4; k++) add(box(8, 5 - k, 150 - k * 10, stone), at.clone().add(new THREE.Vector3(50 + (3 - k) * 4, 0, 0)));
+    // fountains either side of the steps
+    for (const z of [-100, 100]) {
+      add(new THREE.Mesh(new THREE.CylinderGeometry(14, 15, 3, 24), trimStone), at.clone().add(new THREE.Vector3(66, 1.5, z)));
+      const water = new THREE.Mesh(new THREE.CircleGeometry(12.5, 24), std(winter ? 0xe6f3fb : 0x7fd0f0, { roughness: 0.15 }));
+      water.rotation.x = -Math.PI / 2;
+      add(water, at.clone().add(new THREE.Vector3(66, 3.2, z)));
+    }
+    // a wreath over each door in December
+    if (winter) {
+      for (const z of [-26, 0, 26]) {
+        const wreath = new THREE.Mesh(new THREE.TorusGeometry(4, 1.3, 6, 16), std(0x1f6b3a, { roughness: 0.8 }));
+        wreath.position.set(44, 26, z);
+        wreath.rotation.y = Math.PI / 2;
+        add(wreath, at.clone());
+        const bow = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), red);
+        bow.position.set(44.6, 22.5, z);
+        add(bow, at.clone());
+      }
+    }
+    const anchor = new THREE.Object3D();
+    anchor.position.copy(at).setY(at.y + 60);
+    group.add(anchor);
+    spots.push({ name: "🏛️ The Met", title: "The Metropolitan Museum of Art", obj: anchor, y: 0 });
+  }
+
+  // Guggenheim: a white spiral, wider at every turn, with a dark window band between
+  {
+    const at = v(GUGG, SLAB);
+    const white = std(0xfbf8f1, { roughness: 0.55 });
+    const band = std(0x3c4452, { emissive: 0xffd08a, emissiveIntensity: 0 });
+    for (let k = 0; k < 4; k++) {
+      const r0 = 17 + k * 3.2;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(r0 + 3, r0, 8, 36), white), at.clone().add(new THREE.Vector3(0, 4 + k * 10, 0)));
+      add(new THREE.Mesh(new THREE.CylinderGeometry(r0 + 1.6, r0 + 1.6, 2, 36), band), at.clone().add(new THREE.Vector3(0, 9 + k * 10, 0)));
+    }
+    add(new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 3, 24), std(0xbfe2f5, { roughness: 0.2 })), at.clone().add(new THREE.Vector3(0, 42, 0)));
+    add(box(26, 52, 22, std(0xe9e4da)), at.clone().add(new THREE.Vector3(-8, 0, -34)));
+    updaters.push((_, night) => (band.emissiveIntensity = night * 1.4));
+  }
+
+  // United Nations: the green glass slab on the river, the domed General Assembly, the flags
+  {
+    const at = v(UN, SLAB);
+    const glass = std(0x7fc3b0, { roughness: 0.2, metalness: 0.35, emissive: 0xffd9a0, emissiveIntensity: 0 });
+    add(box(18, 150, 64, glass), at.clone());
+    add(box(19, 150, 4, std(0xf2efe8), 0), at.clone().add(new THREE.Vector3(0, 0, -32)));
+    add(box(19, 150, 4, std(0xf2efe8), 0), at.clone().add(new THREE.Vector3(0, 0, 32)));
+    const ga = at.clone().add(new THREE.Vector3(-6, 0, 74));
+    add(box(40, 22, 64, std(0xf2efe8)), ga.clone());
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(9, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(0xcfd6de, { roughness: 0.35, metalness: 0.4 }));
+    add(dome, ga.clone().add(new THREE.Vector3(0, 22, 0)));
+    const flagCols = [0xd62828, 0x1d4e89, 0xffd60a, 0x2a9d8f, 0xf77f00, 0x6a4c93, 0x06d6a0, 0xffffff, 0x3a86ff, 0xe63946];
+    flagCols.forEach((c, i) => {
+      const base = at.clone().add(new THREE.Vector3(-34, 0, -60 + i * 13));
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 26, 5), std(0xdfe3e8)), base.clone().add(new THREE.Vector3(0, 13, 0)));
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 8), std(c, { roughness: 0.7 })), base.clone().add(new THREE.Vector3(0, 23, 4.2)));
+    });
+    updaters.push((_, night) => (glass.emissiveIntensity = night * 0.55));
+  }
+
+  // Fifth Avenue and 57th: the giant snowflake hanging over the street (December)
+  if (winter) {
+    const flake = new THREE.Group();
+    const ice = new THREE.MeshBasicMaterial({ color: 0xdff3ff, toneMapped: false });
+    for (let k = 0; k < 6; k++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (k * Math.PI) / 3;
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(1.4, 22, 1.4), ice);
+      spine.position.y = 11;
+      arm.add(spine);
+      for (const [y, l] of [[9, 7], [15, 5]] as const) {
+        for (const sgn of [-1, 1]) {
+          const twig = new THREE.Mesh(new THREE.BoxGeometry(1, l, 1), ice);
+          twig.position.set(sgn * l * 0.33, y + l * 0.36, 0);
+          twig.rotation.z = -sgn * 0.85;
+          arm.add(twig);
+        }
+      }
+      flake.add(arm);
+    }
+    flake.add(new THREE.Mesh(new THREE.IcosahedronGeometry(3, 0), ice));
+    // high above the avenue so it clears the Midtown towers
+    flake.position.copy(v(g.at(40.7637, -73.9739), SLAB + 175));
+    flake.scale.setScalar(2.2);
+    group.add(flake);
+    updaters.push((time, night, motion) => {
+      if (motion) flake.rotation.y = time * 0.5;
+      ice.color.setHex(0xdff3ff).multiplyScalar(0.9 + night * 1.6 + (motion ? 0.35 * Math.max(0, Math.sin(time * 2.2)) : 0));
+    });
+    spots.push({ name: "❄️ Fifth Ave snowflake", title: "The snowflake over Fifth Avenue", obj: flake, y: 26 });
+  }
+
+  // holiday lights along the East River esplanade (part of the same string as the trees)
+  if (winter) {
+    const shore = g.manhattan.slice(17, 30);
+    const hues = [0xff3b3b, 0xffd23f, 0x46e07a, 0x3fa9ff, 0xffffff];
+    let n = 0;
+    for (let i = 0; i < shore.length - 1; i++) {
+      const a = shore[i];
+      const b = shore[i + 1];
+      const steps = Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 11);
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        const p = { x: a.x + (b.x - a.x) * t - 10, y: a.y + (b.y - a.y) * t };
+        if (!inside(p, g.manhattan)) continue;
+        bulbs.push({ p: v(p, SLAB + 4.5), h: 0.05 + (n % 7) * 0.02, c: hues[n % hues.length] });
+        n++;
+      }
+    }
+  }
+
   /* ---------------- tree lights (every tree's bulbs in one mesh) ---------------- */
   if (bulbs.length) {
     // bulbs are unlit (not shaded) so they glow through the bloom pass at night
@@ -742,7 +976,7 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
   if (winter) {
     const rig = new THREE.Group();
     // sleigh (faces +x)
-    const gold = std(0xf2c14e, { metalness: 0.6, roughness: 0.3 });
+    const gold = std(0xf2c14e, { metalness: 0.6, roughness: 0.3, emissive: 0xf2a91e, emissiveIntensity: 0.35 });
     const sleigh = new THREE.Mesh(new RoundedBoxGeometry(22, 9, 13, 3, 3), red);
     sleigh.position.set(0, 6.5, 0);
     const back = new THREE.Mesh(new RoundedBoxGeometry(5, 9, 13, 2, 2), red);
@@ -833,9 +1067,61 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
     reinGeo.setAttribute("position", new THREE.Float32BufferAttribute(reins, 3));
     rig.add(new THREE.LineSegments(reinGeo, new THREE.LineBasicMaterial({ color: 0xf2c14e })));
     rig.traverse((o) => (o.castShadow = true));
+    // a string of bulbs along the sleigh's rim
+    const rimHues = [0xff3b3b, 0xffd23f, 0x46e07a, 0x3fa9ff, 0xffffff];
+    const rimMats: THREE.MeshBasicMaterial[] = [];
+    for (let i = 0; i < 14; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: rimHues[i % rimHues.length], toneMapped: false });
+      rimMats.push(mat);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 6, 5), mat);
+      const k = (i % 7) / 6;
+      bulb.position.set(-10.5 + k * 21, 11.8, i < 7 ? 7.2 : -7.2);
+      rig.add(bulb);
+    }
     rig.scale.setScalar(2.3);
     group.add(rig);
     spots.push({ name: "🎅 Santa", title: "Santa and his reindeer over Central Park", obj: rig, y: 34 });
+
+    // a trail of glittering stars behind the sleigh, and a soft glow around it
+    const star = document.createElement("canvas");
+    star.width = star.height = 64;
+    const sx = star.getContext("2d")!;
+    const grad = sx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.18, "rgba(255,255,255,0.85)");
+    grad.addColorStop(0.45, "rgba(255,255,255,0.18)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    sx.fillStyle = grad;
+    sx.fillRect(0, 0, 64, 64);
+    sx.fillStyle = "rgba(255,255,255,0.9)";
+    sx.fillRect(30.5, 2, 3, 60);
+    sx.fillRect(2, 30.5, 60, 3);
+    const starTex = new THREE.CanvasTexture(star);
+    const N = 170;
+    const tp = new Float32Array(N * 3);
+    const tc = new Float32Array(N * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute("position", new THREE.BufferAttribute(tp, 3));
+    trailGeo.setAttribute("color", new THREE.BufferAttribute(tc, 3));
+    const trail = new THREE.Points(
+      trailGeo,
+      new THREE.PointsMaterial({ size: 16, map: starTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+    );
+    trail.frustumCulled = false;
+    group.add(trail);
+    const sr = rng(77);
+    const glitterHues = [0xfff1b8, 0xffd23f, 0xffffff, 0xcfe9ff, 0xffb3c7];
+    const sparks = Array.from({ length: N }, () => ({
+      lag: Math.pow(sr(), 1.35),
+      dx: (sr() - 0.5) * 22,
+      dy: (sr() - 0.5) * 18,
+      ph: sr() * Math.PI * 2,
+      c: new THREE.Color(glitterHues[Math.floor(sr() * glitterHues.length)]),
+    }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, color: 0xffe6a8, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    halo.scale.setScalar(90);
+    group.add(halo);
+    const tmp = new THREE.Color();
 
     // a loop around the park, banking into the turns
     const pk = g.park;
@@ -857,6 +1143,26 @@ export function buildDiorama(g: Geo, v: V, lineNear: (p: Pt) => number, opts: Di
       rig.rotateX(-0.18); // lean into the curve
       for (const d of deer) d.g.position.y = 4 + (motion ? Math.sin(time * 6 + d.ph) * 1.4 : 0);
       nose.color.setHex(0xff2020).multiplyScalar(1 + night * 2 + (motion ? 0.6 * Math.max(0, Math.sin(time * 4)) : 0));
+      rimMats.forEach((mm, i) => mm.color.setHex(rimHues[i % rimHues.length]).multiplyScalar(motion ? 0.6 + 1.4 * Math.max(0, Math.sin(time * 5 + i * 1.3)) : 1.4));
+      halo.position.copy(rig.position).setY(rig.position.y + 22);
+      (halo.material as THREE.SpriteMaterial).opacity = 0.35 + night * 0.35 + (motion ? 0.12 * Math.sin(time * 3) : 0);
+      // the stars sit where the sleigh was a moment ago, falling and fading as they age
+      for (let i = 0; i < N; i++) {
+        const sp = sparks[i];
+        const tt = t - 0.05 - sp.lag * 0.9;
+        const pp = at(tt);
+        const side = w.clone().multiplyScalar(sp.dx);
+        tp[i * 3] = pp.x + side.x;
+        tp[i * 3 + 1] = rig.position.y + 16 + sp.dy - sp.lag * 46;
+        tp[i * 3 + 2] = pp.z + side.z;
+        const tw = motion ? 0.45 + 0.55 * Math.max(0, Math.sin(time * 9 + sp.ph)) : 0.8;
+        tmp.copy(sp.c).multiplyScalar((1 - sp.lag) * tw * (1.1 + night * 1.4));
+        tc[i * 3] = tmp.r;
+        tc[i * 3 + 1] = tmp.g;
+        tc[i * 3 + 2] = tmp.b;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.attributes.color.needsUpdate = true;
     });
   }
 
